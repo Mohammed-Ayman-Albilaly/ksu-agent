@@ -37,6 +37,13 @@ DEFAULT_INCOMING_DIR = REPO_ROOT / "data" / "incoming"
 # scope for every programme table, so it is subtracted rather than repeated seven times.
 COMMON_FIRST_YEAR_CREDITS = 32
 
+# The first-year courses a later course may require. They are out of scope for every
+# programme table, so a prerequisite naming one is expected rather than dangling.
+FIRST_YEAR_CODES = frozenset({"ريض 101", "تقن 101", "انجل 110", "احص 101"})
+
+# CE runs to level 10; every other programme stops at 8. There is no summer level.
+MAX_LEVEL = 10
+
 
 class PlanError(ValueError):
     """A plan table that is absent, unreadable, or not fit to answer from."""
@@ -309,6 +316,59 @@ def course(plan: Plan, code: str) -> Course:
 def prerequisites(plan: Plan, code: str) -> list[str]:
     """The course codes this course requires; [] when it requires none."""
     return list(course(plan, code).prerequisites)
+
+
+def validate(plan: Plan) -> list[str]:
+    """Every problem with this plan, as sentences; an empty list when it balances.
+
+    The checks are the ones the plans were agreed to satisfy, and each is a real
+    defect rather than a style preference:
+
+    * the rows sum to `total - 32 - pool_credits`, because the common first year is
+      out of scope and an elective is a pool of hours rather than a row;
+    * no course code repeats inside one level;
+    * every prerequisite names a course in this plan or a common-first-year course,
+      which is expected to be absent because that year is out of scope;
+    * every level is between 1 and 10, and none is a summer term.
+    """
+    problems: list[str] = []
+
+    if plan.row_credits != plan.expected_row_credits:
+        problems.append(
+            f"{plan.program}: the rows add up to {plan.row_credits} CH but "
+            f"{plan.total_credits} - {COMMON_FIRST_YEAR_CREDITS} - "
+            f"{plan.pool_credits} pool = {plan.expected_row_credits} CH"
+        )
+
+    for one_level in plan.levels:
+        seen: dict[str, int] = {}
+        for row in one_level.courses:
+            if row.code is not None:
+                seen[plan_key(row.code)] = seen.get(plan_key(row.code), 0) + 1
+        repeated = sorted(code for code, count in seen.items() if count > 1)
+        if repeated:
+            problems.append(
+                f"{plan.program}: level {one_level.level} repeats {', '.join(repeated)}"
+            )
+
+    known = {
+        plan_key(row.code) for row in plan.courses if row.code is not None
+    } | {plan_key(code) for code in FIRST_YEAR_CODES}
+    for row in plan.courses:
+        for required in row.prerequisites:
+            if plan_key(required) not in known:
+                problems.append(
+                    f"{plan.program}: {row.code or row.title} requires "
+                    f"{required}, which is in neither the plan nor the first year"
+                )
+
+    for one_level in plan.levels:
+        if not 1 <= one_level.level <= MAX_LEVEL:
+            problems.append(
+                f"{plan.program}: level {one_level.level} is outside 1..{MAX_LEVEL}"
+            )
+
+    return problems
 
 
 def _describe_plan(plan: Plan) -> str:
