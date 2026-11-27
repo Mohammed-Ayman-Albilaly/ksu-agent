@@ -536,6 +536,10 @@ def test_plans_list_rejects_an_unknown_form(tmp_path):
 META_HEADER = "program_id,title,authority,source_label,edition,total_credits,track"
 PLAN_HEADER = "level,code,title,credits,prerequisites,kind"
 POOL_HEADER = "program_id,pool,pool_credits,code,title,credits,prerequisites,kind"
+DETAIL_HEADER = (
+    "program_id,code,min_completed_hours,corequisites,"
+    "lecture_hours,lab_hours,tutorial_hours"
+)
 
 
 def _write_csv(path, header, rows):
@@ -544,8 +548,8 @@ def _write_csv(path, header, rows):
     return path
 
 
-def _write_incoming(directory, *, plan_rows, pool_rows=(), total=46):
-    """The three CSVs load_csv reads: the metadata, one programme, the pools."""
+def _write_incoming(directory, *, plan_rows, pool_rows=(), detail_rows=None, total=46):
+    """The CSVs load_csv reads: the metadata, one programme, the pools, the details."""
     _write_csv(
         directory / "plans-meta.csv",
         META_HEADER,
@@ -553,6 +557,8 @@ def _write_incoming(directory, *, plan_rows, pool_rows=(), total=46):
     )
     _write_csv(directory / "swe.csv", PLAN_HEADER, plan_rows)
     _write_csv(directory / "elective-pools.csv", POOL_HEADER, list(pool_rows))
+    if detail_rows is not None:
+        _write_csv(directory / "course-details.csv", DETAIL_HEADER, list(detail_rows))
     return directory
 
 
@@ -712,6 +718,67 @@ def test_a_course_row_without_credit_hours_is_rejected(tmp_path):
     )
 
     with pytest.raises(plans.PlanError, match="credits is not an integer"):
+        plans.load_csv("swe", incoming)
+
+
+def test_course_details_carry_the_co_requisite_and_the_hours_gate(tmp_path):
+    """A co-requisite is taken in the same term; an hours gate replaces a prerequisite."""
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=[
+            "swe,عال 111,,عال 113,3,2,1",
+            "swe,عال 113,95,,3,0,2",
+        ],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert plans.co_requisites(plan, "عال 111") == ["عال 113"]
+    assert plans.co_requisites(plan, "عال 113") == []
+    assert plans.hours_gate(plan, "عال 113") == 95
+    assert plans.hours_gate(plan, "عال 111") is None
+    assert plans.validate(plan) == []
+
+
+def test_a_plan_without_course_details_still_loads(tmp_path):
+    """The details file is optional: a level listing does not need it."""
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert plans.co_requisites(plan, "عال 111") == []
+    assert plans.hours_gate(plan, "عال 111") is None
+    assert plans.validate(plan) == []
+
+
+def test_validate_reports_a_co_requisite_the_plan_does_not_offer(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=["swe,عال 111,,عال 999,3,2,1"],
+    )
+
+    problems = plans.validate(plans.load_csv("swe", incoming))
+
+    assert any("taken alongside عال 999" in problem for problem in problems)
+
+
+def test_a_non_integer_hours_gate_is_rejected(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=["swe,عال 111,تسعون,,3,2,1"],
+    )
+
+    with pytest.raises(plans.PlanError, match="min_completed_hours is not an integer"):
         plans.load_csv("swe", incoming)
 
 

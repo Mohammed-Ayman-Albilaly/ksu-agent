@@ -62,6 +62,14 @@ class Course:
     options: tuple[str, ...] = ()
     # required, elective, university, department or science, as the source labels it.
     kind: str = ""
+    # A co-requisite is taken in the SAME term, so it is not a prerequisite and
+    # never gates registration the way one does.
+    co_requisites: tuple[str, ...] = ()
+    # A course gated on completed hours rather than on a named course, such as a
+    # graduation project that needs 95 hours. The level of such a course is a
+    # suggestion: it is taken once the hours are met, often in the last term or in
+    # summer, so it must never be read as a constraint.
+    min_completed_hours: int | None = None
 
     def describe(self) -> str:
         label = self.code if self.code else "elective"
@@ -219,8 +227,40 @@ def _int_field(row: dict[str, str], name: str, *, where: str) -> int:
         raise PlanError(f"{where}: {name} is not an integer ({text!r})") from None
 
 
-def _course_from_csv(row: dict[str, str], *, where: str) -> Course:
-    """One CSV course row. A row with no code is an elective slot."""
+def _split_codes(text: str | None) -> tuple[str, ...]:
+    """Course codes in one cell, separated by a semicolon; () when there are none."""
+    return tuple(part.strip() for part in (text or "").split(";") if part.strip())
+
+
+def _details_for(
+    program_id: str, incoming_dir: Path
+) -> dict[str, dict[str, str]]:
+    """course-details.csv keyed by course code, or {} when the file is absent.
+
+    Absence is not an error: a plan can list its levels without knowing which
+    courses share a term or which are gated on completed hours, and the answer then
+    says that rather than guessing.
+    """
+    path = Path(incoming_dir) / "course-details.csv"
+    if not path.exists():
+        return {}
+    return {
+        (row.get("code") or "").strip(): row
+        for row in _read_csv(path)
+        if (row.get("program_id") or "").strip() == program_id
+    }
+
+
+def _course_from_csv(
+    row: dict[str, str],
+    *,
+    where: str,
+    details: dict[str, str] | None = None,
+) -> Course:
+    """One CSV course row, plus its course-details row when there is one.
+
+    A row with no code is an elective slot.
+    """
     title = (row.get("title") or "").strip()
     if not title:
         raise PlanError(f"{where}: a course row has no title")
@@ -228,18 +268,26 @@ def _course_from_csv(row: dict[str, str], *, where: str) -> Course:
     credits = _int_field(row, "credits", where=where)
     if credits <= 0:
         raise PlanError(f"{where}: {code or title} has {credits} credit hours")
-    prerequisites = tuple(
-        part.strip()
-        for part in (row.get("prerequisites") or "").split(";")
-        if part.strip()
-    )
+    hours_text = (details.get("min_completed_hours") or "").strip() if details else ""
+    if hours_text:
+        try:
+            min_completed_hours: int | None = int(hours_text)
+        except ValueError:
+            raise PlanError(
+                f"{where}: min_completed_hours is not an integer ({hours_text!r})"
+            ) from None
+    else:
+        min_completed_hours = None
+
     return Course(
         code=code or None,
         title=title,
         credits=credits,
-        prerequisites=prerequisites,
+        prerequisites=_split_codes(row.get("prerequisites")),
         elective=not code,
         kind=(row.get("kind") or "").strip(),
+        co_requisites=_split_codes(details.get("corequisites") if details else None),
+        min_completed_hours=min_completed_hours,
     )
 
 
@@ -267,11 +315,16 @@ def load_csv(
     if not rows:
         raise PlanError(f"{program_id}.csv holds no course rows")
 
+    details = _details_for(program_id, incoming_dir)
+
     by_level: dict[int, list[Course]] = {}
     for row in rows:
         where = f"{program_id}: {row.get('code') or row.get('title') or 'a row'}"
         number = _int_field(row, "level", where=where)
-        by_level.setdefault(number, []).append(_course_from_csv(row, where=where))
+        code = (row.get("code") or "").strip()
+        by_level.setdefault(number, []).append(
+            _course_from_csv(row, where=where, details=details.get(code))
+        )
 
     pools: dict[str, int] = {}
     for row in _read_csv(incoming_dir / "elective-pools.csv"):
@@ -318,6 +371,24 @@ def prerequisites(plan: Plan, code: str) -> list[str]:
     return list(course(plan, code).prerequisites)
 
 
+def co_requisites(plan: Plan, code: str) -> list[str]:
+    """The courses taken in the same term as this one; [] when there are none.
+
+    A co-requisite is not a prerequisite: it does not block registration, and the
+    answer must not present it as one.
+    """
+    return list(course(plan, code).co_requisites)
+
+
+def hours_gate(plan: Plan, code: str) -> int | None:
+    """The completed hours this course needs, or None when it needs none.
+
+    A course gated this way has no prerequisite course to check, so its level is only
+    a suggestion: it is taken once the hours are met.
+    """
+    return course(plan, code).min_completed_hours
+
+
 def validate(plan: Plan) -> list[str]:
     """Every problem with this plan, as sentences; an empty list when it balances.
 
@@ -360,6 +431,14 @@ def validate(plan: Plan) -> list[str]:
                 problems.append(
                     f"{plan.program}: {row.code or row.title} requires "
                     f"{required}, which is in neither the plan nor the first year"
+                )
+        # A co-requisite is taken in the same term, so it must be a course the
+        # plan actually offers.
+        for alongside in row.co_requisites:
+            if plan_key(alongside) not in known:
+                problems.append(
+                    f"{plan.program}: {row.code or row.title} is taken alongside "
+                    f"{alongside}, which is not in the plan"
                 )
 
     for one_level in plan.levels:
@@ -460,10 +539,19 @@ def main(argv: list[str] | None = None) -> int:
                 if found_course in candidate.courses
             )
             required = prerequisites(plan, args.course)
+            alongside = co_requisites(plan, args.course)
+            gate = hours_gate(plan, args.course)
             answer = [
                 f"level {where}: {found_course.describe()}",
                 f"  prerequisites: {', '.join(required) if required else 'none'}",
             ]
+            if alongside:
+                answer.append(f"  taken alongside: {', '.join(alongside)}")
+            if gate is not None:
+                answer.append(
+                    f"  needs {gate} completed hours, so the level above is a "
+                    f"suggestion and not a constraint"
+                )
     except (OSError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
