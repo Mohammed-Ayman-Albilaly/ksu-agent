@@ -1,11 +1,12 @@
 """HTTP API for KSU Agent.
 
 Two endpoints, exactly as written in docs/api-contract.md: POST /chat answers a question
-with an Arabic answer plus the regulation articles it cites, or names the tools the
-website runs; POST /chat/with-data answers a reasoning question from the values the
-student approved sending. Retrieval and generation live in backend/scripts (retrieve.py,
-answer.py); this module validates the request and maps failures to status codes. The API
-key is read from .env by answer.make_client and never appears in a response or a log line.
+with an Arabic answer plus the regulation articles it cites, or a study plan's rows, or
+names the tools the website runs; POST /chat/with-data answers a reasoning question from
+the values the student approved sending. Retrieval and generation live in
+backend/scripts (retrieve.py, answer.py), and a plan answer in plans_answer.py; this module
+validates the request and maps failures to status codes. The API key is read from .env by
+answer.make_client and never appears in a response or a log line.
 
 A reasoning reply carries a `route_token` (app/route_token.py): the route the question was
 given, signed. `/chat/with-data` verifies it and answers from the route it names instead of
@@ -17,6 +18,7 @@ from __future__ import annotations
 import logging
 import time
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -27,6 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 import answer
+import plans_answer
 from app import facts, intent, route_token
 from app.auth.routes import require_user, router as auth_router
 from app.auth.store import User
@@ -193,18 +196,24 @@ class CitationModel(BaseModel):
     url: str
 
 
+# What an answer rests on: the regulation, the student's own numbers, or a programme's plan
+# table. The website says which before the student reads a number no article supports.
+Basis = Literal["regulation", "student_data", "plan"]
+
+
 class ChatResponse(BaseModel):
     """An answer, in the contract's field order.
 
     `basis` says what the answer rests on: "regulation" when the regulation answers the question,
-    "student_data" when the student's own numbers are all there is, so the website can say so
-    before the student reads a number that no article supports.
+    "student_data" when the student's own numbers are all there is, and "plan" when the answer comes
+    from a programme's study plan table, so the website can say so before the student reads a number
+    that no article supports.
     """
 
     type: Literal["answer"] = "answer"
     answer: str
     citations: list[CitationModel]
-    basis: Literal["regulation", "student_data"] = "regulation"
+    basis: Basis = "regulation"
 
 
 class ToolResponse(BaseModel):
@@ -256,6 +265,17 @@ def get_client():
 
 
 @lru_cache
+def get_plan_source() -> Path:
+    """The directory the study-plan tables are read from, for a plan answer.
+
+    The hand-supplied CSV set is what the project ships; a directory of parsed JSON tables is read
+    too (plans_answer.load_plan decides which one it has). The answer reads it per question and
+    caches nothing, because the table is small and a fetch may have replaced it.
+    """
+    return plans_answer.DEFAULT_PLANS_DIR
+
+
+@lru_cache
 def get_reasoning() -> facts.ReasoningConfig:
     """The reasoning thresholds and fixed queries, read from reasoning.toml once."""
     return facts.load_config()
@@ -284,6 +304,24 @@ def chat(
         return _personal_response(
             personal, route=route, user_id=user.id, message=request.message
         )
+
+    # A question about a study plan is answered from the plan table (app/intent.py's
+    # `detect_plan_route`): the table holds every number, so it costs no model call, and the
+    # answer never comes from the regulation corpus. A table that is absent or unreadable falls
+    # through to the regulation answer rather than failing the question.
+    plan_route = intent.detect_plan_route(request.message)
+
+    if plan_route is not None:
+        LOGGER.info("routed a question to %s by plan table", plan_route)
+        plan = _plan_answer(request.message, plan_route)
+
+        if plan is not None:
+            LOGGER.info(
+                "answered a %d-character question from %s",
+                len(request.message),
+                plan_route,
+            )
+            return _plan_response(plan)
 
     # The regex recognised nothing, so the model is asked which route the question takes
     # (app/intent.py). It costs one short call, and it is the only model call a tool answer
@@ -352,8 +390,43 @@ def _personal_response(
 
     return ToolResponse(tool=personal.tools[0])
 
+def _plan_answer(
+    message: str, route: str
+) -> plans_answer.PlanAnswer | None:
+    """The plan table's answer, or None when the table does not hold it.
+
+    A table that is absent (the CSV set is git-ignored), unreadable, or missing the programme
+    answers None, so the question falls through to the regulation answer it had before. Only the
+    exception's type is logged: its message can name a file, and the question is never logged.
+    """
+    try:
+        return plans_answer.answer_plan_question(
+            message,
+            intent.plan_program(route),
+            plans_dir_or_incoming=get_plan_source(),
+        )
+    except (OSError, ValueError) as exc:
+        LOGGER.error("the plan table answered nothing: %s", type(exc).__name__)
+        return None
+
+
+def _plan_response(plan: plans_answer.PlanAnswer) -> ChatResponse:
+    """A plan answer, cited against the plan's own label and with no page to link to."""
+    return ChatResponse(
+        answer=plan.text,
+        basis="plan",
+        citations=[
+            CitationModel(
+                title=plan.citation_title,
+                article=None,
+                url=plan.citation_url,
+            )
+        ],
+    )
+
+
 def _answer_response(
-    result: answer.Answer, basis: Literal["regulation", "student_data"] = "regulation"
+    result: answer.Answer, basis: Basis = "regulation"
 ) -> ChatResponse:
     """The contract's answer body, in its field order."""
     return ChatResponse(

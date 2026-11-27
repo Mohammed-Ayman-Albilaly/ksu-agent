@@ -144,8 +144,21 @@ the question it answered:
 
 `basis` says what the answer rests on: `"regulation"` when the regulation answers
 the question, `"student_data"` when the student's own numbers are all there is (an
-exam clash, for example) and the answer then ends with a sentence saying so. A
-response without `basis` is a regulation answer.
+exam clash, for example) and the answer then ends with a sentence saying so, and
+`"plan"` when the answer comes from a programme's study plan table. A response
+without `basis` is a regulation answer.
+
+A `plan` answer is answered from the plan table with **no model call**: the table
+already holds the level's courses, their credit hours and their prerequisites, so a
+listing is assembled in code and no number in it comes from a model. It is cited
+against the plan's own `source_label` plus its edition (for example
+`مبادرة صاد — الخطة الشاملة 1445هـ`), with `article` `null` and `url` `""`,
+because a hand-supplied table has no published page and no URL is ever invented. The
+answer states the plan's authority every time: a plan from مبادرة صاد is never
+presented as the university's own. The route is `plan:<program_id>` and is decided by
+the regex in `backend/app/intent.py` only — a question that names no programme keeps
+the behaviour it had, because guessing the programme would answer from a plan the student
+never named.
 
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a

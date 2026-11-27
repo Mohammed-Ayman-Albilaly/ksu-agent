@@ -26,11 +26,15 @@ function safeHref(url: string): string | null {
 
 export function Citations({ citations, basis }: CitationsProps) {
   const { t } = useLanguage();
+  // An answer that rests on a study plan table is not from the regulation: it is said so
+  // whether or not the plan is cited, because the plan is not one of the cited articles.
+  const planNote = basis === "plan" ? t.chat.fromStudyPlan : null;
 
   if (citations.length === 0) {
     return (
       <p className="mt-3 border-t border-slate-200/80 pt-3 text-xs leading-relaxed text-muted">
-        {basis === "student_data" ? t.chat.notFromRegulation : t.chat.noSource}
+        {planNote ??
+          (basis === "student_data" ? t.chat.notFromRegulation : t.chat.noSource)}
       </p>
     );
   }
@@ -86,6 +90,10 @@ export function Citations({ citations, basis }: CitationsProps) {
           );
         })}
       </ul>
+
+      {planNote ? (
+        <p className="mt-2 text-xs leading-relaxed text-muted">{planNote}</p>
+      ) : null}
     </div>
   );
 }

@@ -50,3 +50,32 @@ describe("the note under an answer with no citations", () => {
     expect(dictionary.en.chat.notFromRegulation).toContain("your own data");
   });
 });
+
+describe("the note under an answer that rests on a study plan", () => {
+  const PLAN_CITATION = {
+    title: "مبادرة صاد — الخطة الشاملة 1445هـ",
+    article: "",
+    url: "",
+  };
+
+  it("says the answer comes from the programme's plan", () => {
+    render(<Citations citations={[]} basis="plan" />);
+
+    expect(screen.getByText(t.chat.fromStudyPlan)).toBeTruthy();
+    expect(screen.queryByText(t.chat.noSource)).toBeNull();
+    expect(screen.queryByText(t.chat.notFromRegulation)).toBeNull();
+  });
+
+  it("keeps the note beside the plan it cites, which has no page to open", () => {
+    render(<Citations citations={[PLAN_CITATION]} basis="plan" />);
+
+    expect(screen.getByText(PLAN_CITATION.title)).toBeTruthy();
+    expect(screen.getByText(t.chat.fromStudyPlan)).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("has the plan note in both languages, naming the plan table as its source", () => {
+    expect(dictionary.ar.chat.fromStudyPlan).toContain("الخطة الدراسية");
+    expect(dictionary.en.chat.fromStudyPlan).toContain("study plan");
+  });
+});

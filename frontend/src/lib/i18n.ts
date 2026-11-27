@@ -119,6 +119,7 @@ export type Dictionary = {
     opensInNewTab: string;
     noSource: string;
     notFromRegulation: string;
+    fromStudyPlan: string;
     searching: string;
     disclaimer: string;
     newMessages: string;
@@ -310,6 +311,8 @@ const ar: Dictionary = {
       "لم يُعثر على مصدر رسمي لهذه الإجابة. للتأكد، راجع عمادة القبول والتسجيل.",
     notFromRegulation:
       "هذه الإجابة مبنية على بياناتك أنت، ولا يجيب عليها حكم في اللائحة.",
+    fromStudyPlan:
+      "هذه الإجابة من الخطة الدراسية للبرنامج، ومصدرها جدول الخطة الدراسي المعتمد لا لائحة الدراسة والاختبارات.",
     searching: "جارٍ البحث في المصادر…",
     disclaimer: "قد يخطئ المساعد. تحقق دائمًا من المصدر.",
     newMessages: "رسائل جديدة",
@@ -528,6 +531,8 @@ const en: Dictionary = {
       "No official source was found for this answer. Please confirm with the Deanship of Admission and Registration.",
     notFromRegulation:
       "This answer rests on your own data; no rule in the regulation answers it.",
+    fromStudyPlan:
+      "This answer comes from the programme's study plan; its source is the plan table, not the Study and Examination Regulations.",
     searching: "Searching the official sources…",
     disclaimer: "The assistant can make mistakes. Always check the source.",
     newMessages: "New messages",

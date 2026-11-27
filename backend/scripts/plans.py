@@ -95,6 +95,9 @@ class Plan:
 
     program: str
     title: str
+    # The label the source is published under (plans-meta.csv's source_label), so a
+    # citation can name it. A plan read from a parsed JSON table has none.
+    source_label: str = ""
     source_url: str = ""
     program_url: str = ""
     language: str = "ar"
@@ -337,6 +340,7 @@ def load_csv(
     return Plan(
         program=program_id,
         title=(record.get("title") or "").strip(),
+        source_label=(record.get("source_label") or "").strip(),
         levels=tuple(
             Level(level=number, courses=tuple(courses))
             for number, courses in sorted(by_level.items())
