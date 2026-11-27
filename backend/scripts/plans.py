@@ -21,6 +21,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import sys
 from dataclasses import dataclass
@@ -28,6 +29,13 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PLANS_DIR = REPO_ROOT / "data" / "processed" / "plans"
+# The hand-supplied CSV set: plans-meta.csv, <program>.csv, elective-pools.csv and
+# course-details.csv. Git-ignored, because it is source material rather than code.
+DEFAULT_INCOMING_DIR = REPO_ROOT / "data" / "incoming"
+
+# The common first year (السنة الأولى المشتركة): one shared block of 32 hours, out of
+# scope for every programme table, so it is subtracted rather than repeated seven times.
+COMMON_FIRST_YEAR_CREDITS = 32
 
 
 class PlanError(ValueError):
@@ -45,6 +53,8 @@ class Course:
     elective: bool = False
     # The courses a row offers when it names a choice ("take one of these").
     options: tuple[str, ...] = ()
+    # required, elective, university, department or science, as the source labels it.
+    kind: str = ""
 
     def describe(self) -> str:
         label = self.code if self.code else "elective"
@@ -70,13 +80,33 @@ class Plan:
 
     program: str
     title: str
-    source_url: str
-    program_url: str
-    language: str
-    retrieved_at: str
-    source_sha256: str
-    levels: tuple[Level, ...]
+    source_url: str = ""
+    program_url: str = ""
+    language: str = "ar"
+    retrieved_at: str = ""
+    source_sha256: str = ""
+    levels: tuple[Level, ...] = ()
     stale_risk: bool = False
+    # official when KSU published the plan, sad when it comes from مبادرة صاد. The
+    # answer says which, so a student is never shown an unofficial plan as the
+    # university's own.
+    authority: str = ""
+    edition: str = ""
+    # The programme's stated total, and the elective hours that are not rows. A plan
+    # balances when its rows sum to total - 32 - pool_credits: the common first year
+    # is out of scope, and an elective is a pool of hours rather than a course.
+    total_credits: int = 0
+    pool_credits: int = 0
+
+    @property
+    def row_credits(self) -> int:
+        """The credit hours the plan's own rows carry."""
+        return sum(row.credits for row in self.courses)
+
+    @property
+    def expected_row_credits(self) -> int:
+        """What the rows must sum to, from the total, the first year and the pools."""
+        return self.total_credits - COMMON_FIRST_YEAR_CREDITS - self.pool_credits
 
     @property
     def courses(self) -> tuple[Course, ...]:
@@ -164,6 +194,100 @@ def load(program_id: str, plans_dir: Path = DEFAULT_PLANS_DIR) -> Plan:
     )
 
 
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    """Every row of one CSV, read as UTF-8 (a BOM from Excel is tolerated)."""
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"{path} not found")
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _int_field(row: dict[str, str], name: str, *, where: str) -> int:
+    """One integer column, or a PlanError naming the row."""
+    text = (row.get(name) or "").strip()
+    try:
+        return int(text)
+    except ValueError:
+        raise PlanError(f"{where}: {name} is not an integer ({text!r})") from None
+
+
+def _course_from_csv(row: dict[str, str], *, where: str) -> Course:
+    """One CSV course row. A row with no code is an elective slot."""
+    title = (row.get("title") or "").strip()
+    if not title:
+        raise PlanError(f"{where}: a course row has no title")
+    code = (row.get("code") or "").strip()
+    credits = _int_field(row, "credits", where=where)
+    if credits <= 0:
+        raise PlanError(f"{where}: {code or title} has {credits} credit hours")
+    prerequisites = tuple(
+        part.strip()
+        for part in (row.get("prerequisites") or "").split(";")
+        if part.strip()
+    )
+    return Course(
+        code=code or None,
+        title=title,
+        credits=credits,
+        prerequisites=prerequisites,
+        elective=not code,
+        kind=(row.get("kind") or "").strip(),
+    )
+
+
+def load_csv(
+    program_id: str, incoming_dir: Path = DEFAULT_INCOMING_DIR
+) -> Plan:
+    """Read one programme's plan from the hand-supplied CSV set.
+
+    The CSVs are the source of truth for the seven CCIS programmes. Levels come from
+    the regular plan, the common first year is out of scope, and an elective is a pool
+    of hours rather than a row, so a plan balances when its rows sum to
+    `total - 32 - pool_credits` (see the design's section 6b).
+    """
+    incoming_dir = Path(incoming_dir)
+    meta = {
+        (row.get("program_id") or "").strip(): row
+        for row in _read_csv(incoming_dir / "plans-meta.csv")
+    }
+    if program_id not in meta:
+        known = ", ".join(sorted(name for name in meta if name))
+        raise PlanError(f"{program_id} is not in plans-meta.csv; it lists {known}")
+    record = meta[program_id]
+
+    rows = _read_csv(incoming_dir / f"{program_id}.csv")
+    if not rows:
+        raise PlanError(f"{program_id}.csv holds no course rows")
+
+    by_level: dict[int, list[Course]] = {}
+    for row in rows:
+        where = f"{program_id}: {row.get('code') or row.get('title') or 'a row'}"
+        number = _int_field(row, "level", where=where)
+        by_level.setdefault(number, []).append(_course_from_csv(row, where=where))
+
+    pools: dict[str, int] = {}
+    for row in _read_csv(incoming_dir / "elective-pools.csv"):
+        if (row.get("program_id") or "").strip() == program_id:
+            name = (row.get("pool") or "").strip()
+            pools[name] = _int_field(
+                row, "pool_credits", where=f"{program_id}: pool {name or '?'}"
+            )
+
+    return Plan(
+        program=program_id,
+        title=(record.get("title") or "").strip(),
+        levels=tuple(
+            Level(level=number, courses=tuple(courses))
+            for number, courses in sorted(by_level.items())
+        ),
+        authority=(record.get("authority") or "").strip(),
+        edition=(record.get("edition") or "").strip(),
+        total_credits=_int_field(record, "total_credits", where=program_id),
+        pool_credits=sum(pools.values()),
+    )
+
+
 def level(plan: Plan, number: int) -> Level:
     """The level with this number, e.g. level(plan, 5)."""
     for candidate in plan.levels:
@@ -189,7 +313,13 @@ def prerequisites(plan: Plan, code: str) -> list[str]:
 
 def _describe_plan(plan: Plan) -> str:
     lines = [f"{plan.program} — {plan.title}"]
-    lines.append(f"source: {plan.source_url}")
+    if plan.authority:
+        lines.append(
+            f"authority: {plan.authority}"
+            + (f" (edition {plan.edition})" if plan.edition else "")
+        )
+    if plan.source_url:
+        lines.append(f"source: {plan.source_url}")
     if plan.program_url and plan.program_url != plan.source_url:
         lines.append(f"page: {plan.program_url}")
     if plan.stale_risk:
@@ -207,6 +337,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--program", required=True, help="program id, e.g. swe")
     parser.add_argument("--level", type=int, help="print this level's courses")
     parser.add_argument("--course", help='print this course, e.g. "MATH 101"')
+    parser.add_argument(
+        "--source",
+        choices=("csv", "json"),
+        default="csv",
+        help="read the hand-supplied CSVs (default) or a parse_plan.py table",
+    )
+    parser.add_argument(
+        "--incoming-dir",
+        type=Path,
+        default=DEFAULT_INCOMING_DIR,
+        help=f"directory holding the CSVs (default: {DEFAULT_INCOMING_DIR})",
+    )
     parser.add_argument(
         "--plans-dir",
         type=Path,
@@ -226,7 +368,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        plan = load(args.program, args.plans_dir)
+        plan = (
+            load_csv(args.program, args.incoming_dir)
+            if args.source == "csv"
+            else load(args.program, args.plans_dir)
+        )
     except FileNotFoundError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

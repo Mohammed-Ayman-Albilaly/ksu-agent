@@ -156,3 +156,7 @@ In backend/app/main.py add CORSMiddleware allowing exactly http://localhost:3000
 In docs/api-contract.md add the auth endpoints the front-end team listed (register, login, logout, me, cookie session, 401 on unauthenticated chat, validation codes) under a heading "Planned, not implemented", quoting their shapes and status codes without inventing any behaviour.
 Add pytest tests for the CORS headers on an OPTIONS preflight from http://localhost:3000 and for both 422 codes, then run the preflight and report the headers and status codes.
 Save this prompt in "docs/prompts/prompts-log.md" under the next "Prompt N" heading. Do not commit and do not open a PR.
+
+## Prompt 25
+
+Yes, build it, but first create a new branch feat/plans-from-csv from an up-to-date main; don't work on main. Do your 4 steps in order and run the tests after each one. Commit locally only: don't push or open a PR until I confirm. Append this prompt to docs/prompts/prompts-log.md.
