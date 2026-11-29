@@ -1,12 +1,13 @@
 """HTTP API for KSU Agent.
 
 Two endpoints, exactly as written in docs/api-contract.md: POST /chat answers a question
-with an Arabic answer plus the regulation articles it cites, or a study plan's rows, or
-names the tools the website runs; POST /chat/with-data answers a reasoning question from
-the values the student approved sending. Retrieval and generation live in
-backend/scripts (retrieve.py, answer.py), and a plan answer in plans_answer.py; this module
-validates the request and maps failures to status codes. The API key is read from .env by
-answer.make_client and never appears in a response or a log line.
+with an Arabic answer plus the regulation articles it cites, or a study plan's rows, or the
+academic calendar's dates, or names the tools the website runs; POST /chat/with-data answers
+a reasoning question from the values the student approved sending. Retrieval and generation live
+in backend/scripts (retrieve.py, answer.py), a plan answer in plans_answer.py and a date
+answer in calendar_answers.py; this module validates the request and maps failures to status
+codes. The API key is read from .env by answer.make_client and never appears in a response or a
+log line.
 
 A reasoning reply carries a `route_token` (app/route_token.py): the route the question was
 given, signed. `/chat/with-data` verifies it and answers from the route it names instead of
@@ -29,6 +30,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 import answer
+import calendar_answers
 import plans_answer
 from app import facts, intent, route_token
 from app.auth.routes import require_user, router as auth_router
@@ -196,18 +198,19 @@ class CitationModel(BaseModel):
     url: str
 
 
-# What an answer rests on: the regulation, the student's own numbers, or a programme's plan
-# table. The website says which before the student reads a number no article supports.
-Basis = Literal["regulation", "student_data", "plan"]
+# What an answer rests on: the regulation, the student's own numbers, a programme's plan
+# table, or the academic calendar's dates. The website says which before the student reads a
+# number no article supports.
+Basis = Literal["regulation", "student_data", "plan", "calendar"]
 
 
 class ChatResponse(BaseModel):
     """An answer, in the contract's field order.
 
     `basis` says what the answer rests on: "regulation" when the regulation answers the question,
-    "student_data" when the student's own numbers are all there is, and "plan" when the answer comes
-    from a programme's study plan table, so the website can say so before the student reads a number
-    that no article supports.
+    "student_data" when the student's own numbers are all there is, "plan" when the answer comes from a
+    programme's study plan table, and "calendar" when it comes from the academic calendar's dates, so the
+    website can say so before the student reads a number that no article supports.
     """
 
     type: Literal["answer"] = "answer"
@@ -276,6 +279,17 @@ def get_plan_source() -> Path:
 
 
 @lru_cache
+def get_calendar_source() -> Path:
+    """The parsed academic calendar a date answer is built from.
+
+    It is the file `fetch_calendar.py` writes from the page its config names. The answer reads
+    it per question and caches nothing, because the table is small and a fetch may have
+    replaced it.
+    """
+    return calendar_answers.DEFAULT
+
+
+@lru_cache
 def get_reasoning() -> facts.ReasoningConfig:
     """The reasoning thresholds and fixed queries, read from reasoning.toml once."""
     return facts.load_config()
@@ -325,6 +339,23 @@ def chat(
             plan_route or "the plan tables",
         )
         return _plan_response(plan)
+
+    # A question about a date is answered from the academic calendar table (app/intent.py's
+    # `detect_calendar_route`): the table holds every date, so it costs no model call, and the
+    # answer is counted from today in Riyadh rather than from a model's guess. A question whose
+    # date the table does not carry answers the fixed sentence that names the deanship, and a table
+    # that is absent or unreadable falls through to the regulation answer it had before.
+    if intent.detect_calendar_route(request.message) == intent.CALENDAR:
+        LOGGER.info("routed a question to %s by calendar table", intent.CALENDAR)
+
+        date_answer = _calendar_answer(request.message)
+
+        if date_answer is not None:
+            LOGGER.info(
+                "answered a %d-character question from the calendar table",
+                len(request.message),
+            )
+            return _calendar_response(date_answer)
 
     # The regex recognised nothing, so the model is asked which route the question takes
     # (app/intent.py). It costs one short call, and it is the only model call a tool answer
@@ -441,6 +472,47 @@ def _plan_response(plan: plans_answer.PlanAnswer) -> ChatResponse:
                 title=plan.citation_title,
                 article=None,
                 url=plan.citation_url,
+            )
+        ],
+    )
+
+
+def _calendar_answer(
+    message: str,
+) -> calendar_answers.CalendarAnswer | None:
+    """The calendar table's answer, or None when it does not hold the date.
+
+    The table is the only source of a date this answer states: no model is called, so no date in
+    it comes from one. A table that is absent (it is written by `fetch_calendar.py`, and
+    git-ignored), unreadable, or not fit to answer from answers None, so the question falls
+    through to the regulation answer rather than failing. Only the exception's type is logged: its
+    message can name a file, and the question is never logged.
+    """
+    try:
+        return calendar_answers.answer_calendar_question(
+            message, path=get_calendar_source()
+        )
+    except (OSError, ValueError) as exc:
+        LOGGER.error("the calendar table answered nothing: %s", type(exc).__name__)
+        return None
+
+
+def _calendar_response(
+    calendar_answer: calendar_answers.CalendarAnswer,
+) -> ChatResponse:
+    """A date answer, cited against the calendar page it came from.
+
+    The page has a URL of its own, so the citation links to it, unlike a plan's label: the
+    student can open the table the date was read from.
+    """
+    return ChatResponse(
+        answer=calendar_answer.text,
+        basis="calendar",
+        citations=[
+            CitationModel(
+                title=calendar_answer.citation_title,
+                article=None,
+                url=calendar_answer.citation_url,
             )
         ],
     )

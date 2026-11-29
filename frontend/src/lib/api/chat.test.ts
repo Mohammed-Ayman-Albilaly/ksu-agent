@@ -84,6 +84,16 @@ describe("a reasoning reply", () => {
     });
 
     expect(
+      parseChatResponse({ answer: "نص", citations: [], basis: "calendar" }),
+    ).toEqual({
+      ok: true,
+      kind: "answer",
+      answer: "نص",
+      citations: [],
+      basis: "calendar",
+    });
+
+    expect(
       parseChatResponse({ answer: "نص", citations: [], basis: "something" }),
     ).toEqual({
       ok: true,

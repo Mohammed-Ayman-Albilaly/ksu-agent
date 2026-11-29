@@ -11,10 +11,10 @@ export type ChatErrorKind =
   | "aborted";
 
 /**
- * What an answer rests on: the regulation, the student's own numbers alone, or a
- * programme's study plan table.
+ * What an answer rests on: the regulation, the student's own numbers alone, a
+ * programme's study plan table, or the academic calendar's dated rows.
  */
-export type AnswerBasis = "regulation" | "student_data" | "plan";
+export type AnswerBasis = "regulation" | "student_data" | "plan" | "calendar";
 
 /** One earlier turn of the conversation, in the shape the backend accepts. */
 export type ChatHistoryTurn = {
@@ -116,7 +116,9 @@ function parseCitations(value: unknown): Citation[] | null {
  * (an older server) is a regulation answer.
  */
 function parseBasis(value: unknown): AnswerBasis {
-  return value === "student_data" || value === "plan" ? value : "regulation";
+  return value === "student_data" || value === "plan" || value === "calendar"
+    ? value
+    : "regulation";
 }
 
 function parseAnswer(body: unknown): SendMessageResult | null {

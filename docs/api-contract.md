@@ -144,8 +144,9 @@ the question it answered:
 
 `basis` says what the answer rests on: `"regulation"` when the regulation answers
 the question, `"student_data"` when the student's own numbers are all there is (an
-exam clash, for example) and the answer then ends with a sentence saying so, and
-`"plan"` when the answer comes from a programme's study plan table. A response
+exam clash, for example) and the answer then ends with a sentence saying so,
+`"plan"` when the answer comes from a programme's study plan table, and
+`"calendar"` when it comes from the academic calendar's dated rows. A response
 without `basis` is a regulation answer.
 
 A `plan` answer is answered from the plan table with **no model call**: the table
@@ -165,6 +166,23 @@ plans holding the course it was asked about and asks which programme, and one fo
 `تقنية المعلومات` with no track, which asks which of the programme's tracks. `basis` is
 still `"plan"` in both, so the website says the answer comes from a study plan
 without claiming one of them.
+
+A `calendar` answer is answered from the academic calendar's table
+(`https://dar.ksu.edu.sa/ar/current`, downloaded by
+`backend/scripts/fetch_calendar.py` into `data/processed/calendar.json` and read by
+`backend/scripts/calendar_answers.py`) with **no model call**: the table already holds
+each row's date in both calendars, so the date and the days left are computed in code
+from today in `Asia/Riyadh`, and no date in the answer comes from a model. The module is
+`calendar_answers` and not `calendar`, because `calendar` is also the standard library's
+module and a file of that name in `backend/scripts` shadows it for the whole process.
+It is cited against the page the rows were read from —
+`title` `التقويم الجامعي 2026-2027م`, `article` `null` and `url`
+`https://dar.ksu.edu.sa/ar/current` — so the student can open the table. A question
+whose date the table does not carry (the add and drop period, for example) answers one
+fixed sentence saying the table does not carry it and pointing at عمادة القبول والتسجيل,
+never a guess, and it is cited against the same page. The route is `calendar` and is
+decided by the regex in `backend/app/intent.py` only; a bare `متى` does not take it,
+because it is also the plan and regulation questions' word.
 
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a

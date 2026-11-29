@@ -79,3 +79,35 @@ describe("the note under an answer that rests on a study plan", () => {
     expect(dictionary.en.chat.fromStudyPlan).toContain("study plan");
   });
 });
+
+describe("the note under an answer that rests on the academic calendar", () => {
+  const CALENDAR_CITATION = {
+    title: "التقويم الجامعي 2026-2027م",
+    article: "",
+    url: "https://dar.ksu.edu.sa/ar/current",
+  };
+
+  it("says the answer comes from the calendar", () => {
+    render(<Citations citations={[]} basis="calendar" />);
+
+    expect(screen.getByText(t.chat.fromCalendar)).toBeTruthy();
+    expect(screen.queryByText(t.chat.noSource)).toBeNull();
+    expect(screen.queryByText(t.chat.fromStudyPlan)).toBeNull();
+    expect(screen.queryByText(t.chat.notFromRegulation)).toBeNull();
+  });
+
+  it("keeps the note beside the page it cites, which opens", () => {
+    render(<Citations citations={[CALENDAR_CITATION]} basis="calendar" />);
+
+    expect(screen.getByText(CALENDAR_CITATION.title)).toBeTruthy();
+    expect(screen.getByText(t.chat.fromCalendar)).toBeTruthy();
+    expect(screen.getByRole("link").getAttribute("href")).toBe(
+      CALENDAR_CITATION.url,
+    );
+  });
+
+  it("has the calendar note in both languages, naming the calendar table", () => {
+    expect(dictionary.ar.chat.fromCalendar).toContain("التقويم");
+    expect(dictionary.en.chat.fromCalendar).toContain("academic calendar");
+  });
+});

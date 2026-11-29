@@ -90,3 +90,25 @@ why each refused source is refused. Today SWE (9 levels, 47 courses, 137 CH) and
 CS, IT and IS do not: CS groups two levels into one table, IT prints two levels side by side in
 one table, and IS fails its own arithmetic — level 6 parses to 14 CH where its footer says 17,
 which is the `stale_risk` flag proving itself.
+
+## Academic calendar
+
+The academic calendar at `https://dar.ksu.edu.sa/ar/current` is a table of dated rows too, so a
+date question is answered from it in code: no model call, and no date from a model.
+
+```bash
+python backend/scripts/fetch_calendar.py              # download and parse config/calendar.toml
+python backend/scripts/calendar_answers.py --question "متى أقرب إجازة"
+```
+
+Every URL and path is in [`config/calendar.toml`](config/calendar.toml), never in a script. The
+page is saved with a meta file recording its URL, download date and SHA-256, and a re-run whose
+hash is unchanged parses nothing (`--force` re-parses anyway). Each row is written with both
+calendars as ISO dates, so a comparison is a date comparison; a row whose date cannot be read is an
+error that names the row, never a dropped row. The answers are counted from today in `Asia/Riyadh`,
+and a date the table does not carry (the add and drop period, for example) answers one fixed
+sentence pointing at عمادة القبول والتسجيل.
+
+The module is `calendar_answers` and not `calendar`, because `calendar` is also a standard-library
+module: a file of that name in `backend/scripts` shadows it for `http.cookiejar`, which imports it, and
+breaks every test and script that downloads a page.

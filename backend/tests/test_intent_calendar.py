@@ -1,0 +1,69 @@
+"""The calendar route: a date question, and the bare «متى» that is too broad for it.
+
+The route is a regex fast path beside the plan route, and it answers from the calendar table
+(`backend/scripts/calendar_answers.py`) instead of the regulation. Two rules are tested here: a question
+that names a date the calendar carries takes the route, and a question that carries only «متى» does
+not — it would steal the plan and regulation questions, which use the same word.
+"""
+
+import pytest
+
+from app import intent
+
+CALENDAR_QUESTIONS = (
+    "متى التقويم الجامعي؟",
+    "وش التقويم الأكاديمي للعام الحالي",
+    "متى إجازة الخريف؟",
+    "كم باقي على إجازة منتصف العام؟",
+    "كم باقي على الاختبارات النهائية؟",
+    "متى الاختبارات النهائية؟",
+    "متى بداية الدراسة؟",
+    "متى بداية الفصل الدراسي الثاني؟",
+    "متى آخر موعد للحذف والإضافة؟",
+    "متى إجازة عيد الفطر؟",
+    "when is the final exam period?",
+    "when does the holiday start?",
+)
+
+# Every one of these is a question about something else, and the calendar must not
+# answer it: a bare «متى» is the plan and regulation questions' own word.
+NOT_CALENDAR = (
+    "متى",
+    "متى؟",
+    "وش مستوى ٤ في هندسة البرمجيات",
+    "متى اقدر اسجل التدريب الميداني في نظم المعلومات",
+    "كم ساعة تخصص هندسة الحاسب",
+    "كم المعدل المطلوب عشان أتخرج؟",
+    "متى يُحرم الطالب من الاختبار النهائي؟",
+    "كم مدة الفصل الصيفي؟",
+    "كيف يتم حساب المعدل؟",
+    "ما نسبة الحضور المطلوبة؟",
+    "متى معدلي التراكمي؟",
+)
+
+
+@pytest.mark.parametrize("question", CALENDAR_QUESTIONS)
+def test_a_date_question_takes_the_calendar_route(question):
+    assert intent.detect_calendar_route(question) == intent.CALENDAR
+
+
+@pytest.mark.parametrize("question", NOT_CALENDAR)
+def test_a_question_that_names_no_date_is_not_a_calendar_route(question):
+    assert intent.detect_calendar_route(question) is None
+
+
+def test_the_bare_word_when_is_not_a_calendar_question():
+    """«متى» alone would take every plan and regulation question with it."""
+    assert intent.detect_calendar_route("متى") is None
+    assert intent.detect_calendar_route("when") is None
+
+
+def test_the_calendar_route_is_named_apart_from_the_plan_routes():
+    assert intent.CALENDAR == "calendar"
+    assert not intent.CALENDAR.startswith(intent.PLAN_PREFIX)
+    assert intent.detect_calendar_route("متى التقويم الجامعي؟") != intent.PLAN_PREFIX
+
+
+def test_the_classifier_is_never_offered_the_calendar_route():
+    """The route is the regex's alone: no model decides it."""
+    assert intent.CALENDAR not in intent.ALLOWED_ROUTES

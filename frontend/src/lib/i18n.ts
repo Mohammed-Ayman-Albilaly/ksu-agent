@@ -120,6 +120,7 @@ export type Dictionary = {
     noSource: string;
     notFromRegulation: string;
     fromStudyPlan: string;
+    fromCalendar: string;
     searching: string;
     disclaimer: string;
     newMessages: string;
@@ -313,6 +314,8 @@ const ar: Dictionary = {
       "هذه الإجابة مبنية على بياناتك أنت، ولا يجيب عليها حكم في اللائحة.",
     fromStudyPlan:
       "هذه الإجابة من الخطة الدراسية للبرنامج، ومصدرها جدول الخطة الدراسي المعتمد لا لائحة الدراسة والاختبارات.",
+    fromCalendar:
+      "هذه الإجابة من التقويم الجامعي، ومصدرها صفحة التقويم المنشورة من عمادة القبول والتسجيل لا لائحة الدراسة والاختبارات.",
     searching: "جارٍ البحث في المصادر…",
     disclaimer: "قد يخطئ المساعد. تحقق دائمًا من المصدر.",
     newMessages: "رسائل جديدة",
@@ -533,6 +536,8 @@ const en: Dictionary = {
       "This answer rests on your own data; no rule in the regulation answers it.",
     fromStudyPlan:
       "This answer comes from the programme's study plan; its source is the plan table, not the Study and Examination Regulations.",
+    fromCalendar:
+      "This answer comes from the academic calendar; its source is the page published by the Deanship of Admission and Registration, not the Study and Examination Regulations.",
     searching: "Searching the official sources…",
     disclaimer: "The assistant can make mistakes. Always check the source.",
     newMessages: "New messages",

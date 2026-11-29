@@ -172,3 +172,7 @@ Good work. I ran these offline and they fail: "وش مواد المستوى ال
 ## Prompt 28
 
 When this step is done, delegate every next coding step (the calendar and after) to the Developer sub-agent, not ai-ml-engineer, and run the tests yourself after each step. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 29
+
+Nearest event: the code is right, fix the two tests to 13, and the answer must name the event (بداية الاختبارات النهائية). Questions about الإجازة still use next_break. Commit locally only: do NOT push or open a PR. Keep using the Developer sub-agent. Append this prompt to docs/prompts/prompts-log.md.

@@ -19,6 +19,12 @@ decided it are logged, never the question.
 A study-plan question is a third kind of route, `plan:<program_id>`, and it is the regex's alone
 (`detect_plan_route`): the classifier is never offered it, because a model that guessed which programme
 a question names would answer from a plan the student never mentioned.
+
+A date question is a fourth kind, `calendar`, and it is the regex's alone too
+(`detect_calendar_route`): the academic calendar table holds every date an answer states, so the
+route costs no model call. Its words are the calendar module's own
+(`calendar_answers.is_calendar_question`), so a question cannot be routed to a table that would
+not recognise it.
 """
 
 from __future__ import annotations
@@ -27,6 +33,7 @@ import json
 import logging
 import re
 
+import calendar_answers
 import gateway
 
 from app.tools import (
@@ -101,6 +108,11 @@ PLAN_TRACKS: tuple[tuple[str, str], ...] = (
 # that carries it and no track takes this route: the answer names the tracks and asks which one.
 IT_PROGRAMME = "it"
 TRACK_ROUTE = f"{PLAN_PREFIX}{IT_PROGRAMME}"
+
+# A date question is answered from the academic calendar table, and it is not in ALLOWED_ROUTES either:
+# the calendar holds the date, so no model decides it. `/chat` asks for it after the personal fast path and
+# after the plan route, because a plan question that names a date is still a plan question.
+CALENDAR = "calendar"
 
 # Every plan id `plans.load_csv` reads, in the catalogue's order.
 PLAN_ROUTES: tuple[str, ...] = (
@@ -301,6 +313,16 @@ def detect_plan_route(message: str) -> str | None:
         return None
 
     return f"{PLAN_PREFIX}{program}"
+
+
+def detect_calendar_route(message: str) -> str | None:
+    """The calendar route a question takes, or None when it names no date.
+
+    The words are the calendar module's own, so the route and the answer cannot disagree about what a
+    calendar question is. A bare «متى» names no date and does not take the route: it would take the plan and
+    regulation questions, which use the same word, and answer them from a table that does not hold them.
+    """
+    return CALENDAR if calendar_answers.is_calendar_question(message) else None
 
 
 def plan_program(route: str) -> str:
