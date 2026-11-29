@@ -160,3 +160,7 @@ Save this prompt in "docs/prompts/prompts-log.md" under the next "Prompt N" head
 ## Prompt 25
 
 Yes, build it, but first create a new branch feat/plans-from-csv from an up-to-date main; don't work on main. Do your 4 steps in order and run the tests after each one. Commit locally only: don't push or open a PR until I confirm. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 26
+
+Good work. I ran these offline and they fail: "وش مواد المستوى الخامس في علوم الحاسب" gives the overview, not level 5 (ordinal words); "وش متطلب مشروع التخرج 1 في هندسة البرمجيات" and "متى اقدر اسجل التدريب الميداني في نظم المعلومات" get no answer (course by name, training hours gate); "كم ساعة تخصص هندسة الحاسب" gets nothing (answer 160 and its split from plans-meta); "وش المواد الاختيارية في علوم الحاسب" ignores elective-pools.csv; "وش متطلب هاب 496" with no program gets nothing (answer from every plan holding it, or ask which). Fix each, add each as a test, write natural Saudi-dialect Arabic with correct number agreement (not "6 مستوى", "3 ساعة"), and shorten the source note to one line. Commit locally on the same branch, no push. Append this prompt to docs/prompts/prompts-log.md.

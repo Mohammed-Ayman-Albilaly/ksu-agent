@@ -22,6 +22,11 @@ NAMED = (
     ("وش مواد مستوى ٦ في تقنية المعلومات مسار علم البيانات", "it-dsai"),
     ("وش خطة علوم الحاسب", "cs"),
     ("كم ساعة في خطة نظم المعلومات", "is"),
+    # The three questions a student asked that the markers missed: a registration
+    # question, the programme total, and the elective pools.
+    ("متى اقدر اسجل التدريب الميداني في نظم المعلومات", "is"),
+    ("كم ساعة تخصص هندسة الحاسب", "ce"),
+    ("وش المواد الاختيارية في علوم الحاسب", "cs"),
 )
 
 # The three IT tracks on their own: the track names its plan, because تقنية المعلومات

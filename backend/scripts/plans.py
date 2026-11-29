@@ -90,6 +90,19 @@ class Level:
 
 
 @dataclass(frozen=True)
+class Pool:
+    """One elective pool: its name, the hours it fills, and the courses it offers.
+
+    An elective is a pool of hours rather than a row of the plan (section 6b of the design), so
+    its courses are kept here and never among `Plan.courses`.
+    """
+
+    name: str
+    credits: int
+    courses: tuple[Course, ...] = ()
+
+
+@dataclass(frozen=True)
 class Plan:
     """One program's study plan, as parsed from its source."""
 
@@ -115,6 +128,9 @@ class Plan:
     # is out of scope, and an elective is a pool of hours rather than a course.
     total_credits: int = 0
     pool_credits: int = 0
+    # The elective pools themselves, with the courses each one offers, so an electives
+    # question is answered from the same table the plan's hours are checked against.
+    pools: tuple[Pool, ...] = ()
 
     @property
     def row_credits(self) -> int:
@@ -329,13 +345,23 @@ def load_csv(
             _course_from_csv(row, where=where, details=details.get(code))
         )
 
+    # One entry per pool, in the order the file lists them, with the courses it offers: a
+    # question about the electives is answered from these rows, and the hours a pool fills are
+    # its `pool_credits` column, not the sum of the courses it happens to offer.
     pools: dict[str, int] = {}
+    offered: dict[str, list[Course]] = {}
     for row in _read_csv(incoming_dir / "elective-pools.csv"):
-        if (row.get("program_id") or "").strip() == program_id:
-            name = (row.get("pool") or "").strip()
-            pools[name] = _int_field(
-                row, "pool_credits", where=f"{program_id}: pool {name or '?'}"
+        if (row.get("program_id") or "").strip() != program_id:
+            continue
+        name = (row.get("pool") or "").strip()
+        where = f"{program_id}: pool {name or '?'}"
+        pools[name] = _int_field(row, "pool_credits", where=where)
+        offered.setdefault(name, []).append(
+            _course_from_csv(
+                row,
+                where=f"{where}: {row.get('code') or row.get('title') or 'a row'}",
             )
+        )
 
     return Plan(
         program=program_id,
@@ -349,6 +375,26 @@ def load_csv(
         edition=(record.get("edition") or "").strip(),
         total_credits=_int_field(record, "total_credits", where=program_id),
         pool_credits=sum(pools.values()),
+        pools=tuple(
+            Pool(name=name, credits=credits, courses=tuple(offered.get(name, ())))
+            for name, credits in pools.items()
+        ),
+    )
+
+
+def program_ids(incoming_dir: Path = DEFAULT_INCOMING_DIR) -> tuple[str, ...]:
+    """Every programme id plans-meta.csv lists, in the order it lists them.
+
+    A question that names a course but no programme is answered by looking for the course in
+    each of these, so the list comes from the same file the loader reads.
+    """
+    return tuple(
+        program
+        for program in (
+            (row.get("program_id") or "").strip()
+            for row in _read_csv(Path(incoming_dir) / "plans-meta.csv")
+        )
+        if program
     )
 
 

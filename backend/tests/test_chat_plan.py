@@ -17,6 +17,7 @@ from app.auth.store import User
 
 from test_answer import FakeChatClient, FakeRetriever, make_result, reply, write_config
 from test_plans_answer import write_incoming
+from test_plans_answer_questions import write_plans
 
 QUESTION = "وش مستوى ٤ في هندسة البرمجيات"
 
@@ -30,10 +31,8 @@ SIGNED_IN = User(
 )
 
 
-@pytest.fixture
-def api(tmp_path, monkeypatch):
+def api_for(incoming, tmp_path, monkeypatch):
     """A TestClient whose plan table, retriever and chat client are local fakes."""
-    incoming = write_incoming(tmp_path / "incoming")
     chat_client = FakeChatClient(reply(True, "الحد الأدنى 2,75 (المادة 62)."))
     retriever = FakeRetriever([make_result(62, "نص المادة")])
     config = answer.load_config(write_config(tmp_path / "chat.toml"))
@@ -45,6 +44,11 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setitem(main.app.dependency_overrides, require_user, lambda: SIGNED_IN)
 
     return TestClient(main.app), chat_client
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    return api_for(write_incoming(tmp_path / "incoming"), tmp_path, monkeypatch)
 
 
 def test_a_plan_question_is_answered_from_the_table_with_no_model_call(api):
@@ -101,6 +105,46 @@ def test_a_plan_question_logs_the_programme_and_the_length_never_the_text(
     assert str(len(QUESTION)) in caplog.text
     assert QUESTION not in caplog.text
     assert "هندسة" not in caplog.text
+
+
+def test_a_course_code_with_no_programme_is_answered_from_the_plan_that_holds_it(api):
+    """«هاب 380» is in one plan, so that plan answers it — no model, no fallback."""
+    client, fake = api
+
+    response = client.post("/chat", json={"message": "وش متطلب هاب 380"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["type"] == "answer"
+    assert body["basis"] == "plan"
+    assert "هاب 380" in body["answer"]
+    assert body["citations"][0]["article"] is None
+    assert fake.calls == []
+
+
+def test_a_course_code_several_plans_hold_asks_which_programme(tmp_path, monkeypatch):
+    """The answer asks which programme and cites none, because no single plan holds it."""
+    incoming = write_plans(
+        tmp_path / "incoming",
+        meta=[
+            "swe,هندسة البرمجيات,sad,مبادرة صاد,1445,40,",
+            "is,نظم المعلومات,sad,مبادرة صاد,1445,40,",
+        ],
+        plans_rows={
+            "swe": ["3,عال 111,برمجة حاسبات (1),4,,required"],
+            "is": ["3,عال 111,برمجة حاسبات (1),4,,required"],
+        },
+    )
+    client, fake = api_for(incoming, tmp_path, monkeypatch)
+
+    response = client.post("/chat", json={"message": "وش متطلب عال 111"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["basis"] == "plan"
+    assert "أي تخصص" in body["answer"]
+    assert body["citations"] == []
+    assert fake.calls == []
 
 
 def test_a_question_naming_no_programme_still_gets_a_regulation_answer(api):

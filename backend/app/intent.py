@@ -108,16 +108,21 @@ PLAN_ROUTES: tuple[str, ...] = (
     "it-dsai",
 )
 
-# What a plan question asks about: a level, the plan itself, its courses, or a course's prerequisites.
-# A programme name is required beside one of these, so a question about the university that happens to
-# mention the college is not a plan question, and neither is a question about a rule.
+# What a plan question asks about: a level, the plan itself, its courses, a course's prerequisites, the
+# programme's major, its electives, or when a course can be registered. A programme name is required beside one
+# of these, so a question about the university that happens to mention the college is not a plan question, and
+# neither is a question about a rule: «كم ساعة يحتاج التخرج في هندسة البرمجيات؟» asks what the rule requires, so
+# it keeps the regulation answer, which is why a bare «ساعة» is not a marker here.
 _PLAN_QUESTION = re.compile(
     r"(?:ال)?مستوي"
     r"|(?:ال)?خط(?:ة|ه)"
     r"|(?:ال)?مقررات"
     r"|مواد"
     r"|متطلب|متطلبات"
-    r"|\b(?:level|plan|curriculum|prerequisites?|courses?)\b"
+    r"|تخصص"
+    r"|اختيار"
+    r"|اسجل|تسجيل"
+    r"|\b(?:level|plan|curriculum|prerequisites?|courses?|electives?|register)\b"
 )
 
 # One line per route: what the student is asking about. The prompt is built from this table so a

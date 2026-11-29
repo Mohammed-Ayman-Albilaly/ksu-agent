@@ -307,21 +307,24 @@ def chat(
 
     # A question about a study plan is answered from the plan table (app/intent.py's
     # `detect_plan_route`): the table holds every number, so it costs no model call, and the
-    # answer never comes from the regulation corpus. A table that is absent or unreadable falls
-    # through to the regulation answer rather than failing the question.
+    # answer never comes from the regulation corpus. A question that names a course but no programme is
+    # answered by the one plan that holds it, or asks which programme when several do; a question with
+    # neither costs no plan load. A table that is absent or unreadable falls through to the regulation
+    # answer rather than failing the question.
     plan_route = intent.detect_plan_route(request.message)
 
     if plan_route is not None:
         LOGGER.info("routed a question to %s by plan table", plan_route)
-        plan = _plan_answer(request.message, plan_route)
 
-        if plan is not None:
-            LOGGER.info(
-                "answered a %d-character question from %s",
-                len(request.message),
-                plan_route,
-            )
-            return _plan_response(plan)
+    plan = _plan_answer(request.message, plan_route)
+
+    if plan is not None:
+        LOGGER.info(
+            "answered a %d-character question from %s",
+            len(request.message),
+            plan_route or "the plan tables",
+        )
+        return _plan_response(plan)
 
     # The regex recognised nothing, so the model is asked which route the question takes
     # (app/intent.py). It costs one short call, and it is the only model call a tool answer
@@ -391,18 +394,22 @@ def _personal_response(
     return ToolResponse(tool=personal.tools[0])
 
 def _plan_answer(
-    message: str, route: str
+    message: str, route: str | None
 ) -> plans_answer.PlanAnswer | None:
-    """The plan table's answer, or None when the table does not hold it.
+    """The plan table's answer, or None when the tables do not hold it.
 
-    A table that is absent (the CSV set is git-ignored), unreadable, or missing the programme
-    answers None, so the question falls through to the regulation answer it had before. Only the
-    exception's type is logged: its message can name a file, and the question is never logged.
+    `route` is the plan route the regex found, or None when the question named no programme: then the
+    answer comes from the one plan that holds the course the question names, or asks which programme when
+    several do.
+
+    A table that is absent (the CSV set is git-ignored), unreadable, or missing the programme answers
+    None, so the question falls through to the regulation answer it had before. Only the exception's type is
+    logged: its message can name a file, and the question is never logged.
     """
     try:
         return plans_answer.answer_plan_question(
             message,
-            intent.plan_program(route),
+            intent.plan_program(route) if route is not None else None,
             plans_dir_or_incoming=get_plan_source(),
         )
     except (OSError, ValueError) as exc:
@@ -411,7 +418,14 @@ def _plan_answer(
 
 
 def _plan_response(plan: plans_answer.PlanAnswer) -> ChatResponse:
-    """A plan answer, cited against the plan's own label and with no page to link to."""
+    """A plan answer, cited against the plan's own label and with no page to link to.
+
+    An answer that names several plans cites none of them: `citation_title` is empty, so the body
+    carries no citation rather than a citation for a plan that may not be the student's.
+    """
+    if not plan.citation_title:
+        return ChatResponse(answer=plan.text, basis="plan", citations=[])
+
     return ChatResponse(
         answer=plan.text,
         basis="plan",

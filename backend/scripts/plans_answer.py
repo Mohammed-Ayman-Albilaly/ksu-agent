@@ -6,26 +6,34 @@ level's rows, each course's credit hours, its prerequisites, its co-requisite an
 all read from the table, and this module assembles the answer in code. No model is called for a listing,
 and none is called for anything else it answers.
 
-Three shapes are recognised, in this order:
+These shapes are recognised, in this order:
 
-* a level listing — «وش مستوى ٥», «what is in level 5» — the level's courses, one line each as
-  `code  title  N CH`, and the level's row total;
-* a course question — «وش متطلب X», «prerequisites for X» — the course, its level, its
-  prerequisites, its co-requisites and, when it has one, its hours gate. A gated course is taken once
-  its hours are met, so its level is a suggestion, and the answer says so;
+* a level listing — «وش مستوى ٥», «المستوى الخامس», «what is in level 5» — the level's courses, one line
+  each as `code  title  N CH`, and the level's row total;
+* a course question — «وش متطلب X», «prerequisites for X», «متى أقدر أسجل X» — the course, its level, its
+  prerequisites, its co-requisites and, when it has one, its hours gate. A gated course is taken once its
+  hours are met, so its level is a suggestion, and the answer says so; a course the table records no gate
+  for says that instead;
+* the elective pools — «وش المواد الاختيارية» — each pool's name, hours and the courses it offers;
+* the programme total — «كم ساعة تخصص X» — the total, and the split into the common first year, the
+  elective pools and the rows of the plan;
 * a question about the plan itself, which lists the levels the table holds.
 
-The authority is stated every time: a plan from مبادرة صاد is never presented as the university's own
-(docs/superpowers/specs/2026-11-24-study-plans-design.md, section 6b).
+A question that names a course but no programme is answered when exactly one plan holds that course, and asks
+which programme when several do. A programme is never guessed.
 
-A level or a course the table does not hold — and a question this module does not recognise — answers
-None, so the caller falls through to the regulation path instead of inventing an answer.
+The authority is stated every time, in one line: a plan from مبادرة صاد is never presented as the university's
+own (docs/superpowers/specs/2026-11-24-study-plans-design.md, section 6b).
 
-The wording follows backend/scripts/answer.py's SYSTEM_PROMPT: the explanation is in the Saudi dialect,
-and a quoted course title stays in formal Arabic.
+A level or a course the table does not hold — and a question this module does not recognise — answers None, so
+the caller falls through to the regulation path instead of inventing an answer.
+
+The wording follows backend/scripts/answer.py's SYSTEM_PROMPT: the explanation is in the Saudi dialect, and a
+quoted course title stays in formal Arabic. A count follows the Arabic agreement rules (`arabic_count`).
 
 Usage:
     python backend/scripts/plans_answer.py --program swe --question "وش مستوى ٥"
+    python backend/scripts/plans_answer.py --question "وش متطلب هاب 496"
 """
 
 from __future__ import annotations
@@ -56,16 +64,113 @@ OFFICIAL = "official"
 # plans, so a title match needs enough of it to be the title the student meant.
 MIN_TITLE_CHARS = 6
 
+# A word of a course title shorter than this is too common to identify a course: «نظم» alone names half of
+# نظم المعلومات's titles.
+MIN_WORD_CHARS = 4
+
+# The ordinal words a student writes instead of a digit, so «المستوى الخامس» and «مستوى ٥» are one request.
+# The keys are written after `normalise`, which maps the alef forms, and without the article, so «الخامس» and
+# «خامس» are the same word.
+ORDINALS: dict[str, int] = {
+    "اول": 1,
+    "ثاني": 2,
+    "ثالث": 3,
+    "رابع": 4,
+    "خامس": 5,
+    "سادس": 6,
+    "سابع": 7,
+    "ثامن": 8,
+    "تاسع": 9,
+    "عاشر": 10,
+}
+
+# The three forms a counted noun takes, and the singular it returns to at eleven and above: «مقرر واحد»,
+# «مقرران», «4 مقررات», «11 مقررًا».
+COURSES = ("مقرر واحد", "مقرران", "مقررات", "مقررًا")
+HOURS = ("ساعة واحدة", "ساعتان", "ساعات", "ساعة")
+LEVELS = ("مستوى واحد", "مستويان", "مستويات", "مستوى")
+POOLS = ("مجموعة واحدة", "مجموعتان", "مجموعات", "مجموعة")
+
 # What a course question asks for: the course's prerequisites, which the table holds for a course of its
 # own. A question carrying one of these and naming no course in the plan answers nothing, so the caller falls
 # through rather than reading a level listing as if it were the course.
 _PREREQUISITE_QUESTION = re.compile(r"متطلب|متطلبات|prerequisites?")
+
+# What a question about the elective pools asks.
+_ELECTIVES_QUESTION = re.compile(r"اختيار|elective")
+
+# What a question about the programme's total asks. A question with «باقي» in it asks what the student has left,
+# which is the student's own record and not the plan's total.
+_TOTAL_QUESTION = re.compile(
+    r"(?:كم|كم عدد)\s*(?:ال)?ساع"
+    r"|مجموع\s*(?:ال)?ساعات"
+    r"|عدد\s*(?:ال)?ساعات"
+    r"|\b(?:total|how\s+many)\s+hours\b"
+)
+_REMAINING_QUESTION = re.compile(r"باقي|باقية|متبقي|left")
 
 # «مستوى ٥» / «المستوى 5» / «level 5». `normalise` rewrites ى as ي and maps the digits, so one pattern
 # covers both spellings of the word and both digit sets.
 _LEVEL = re.compile(
     r"(?:ال)?مستوي\s*(?:ال)?\s*([0-9]{1,2})(?![0-9])"
     r"|\blevel\s*([0-9]{1,2})(?![0-9])"
+)
+
+# «المستوى الخامس»: the level written as an ordinal word.
+_ORDINAL_LEVEL = re.compile(
+    r"(?:ال)?مستوي\s+(?:ال)?("
+    + "|".join(sorted(ORDINALS, key=len, reverse=True))
+    + r")(?![\u0621-\u064a])"
+)
+
+# A course code as a question carries it: letters and digits, with no digit beside it («هاب 496»). It is the
+# only thing the no-programme path looks for, so a question without one costs no plan load.
+_CODE_IN_QUESTION = re.compile(
+    r"(?<![0-9])[\u0621-\u064aa-z]{2,6}\s*[0-9]{2,3}(?![0-9])"
+)
+
+# The words of a question that can never name a course, in the form `normalise` and the article-stripping
+# leave them in.
+_STOPWORDS = frozenset(
+    {
+        "مستوي",
+        "خطة",
+        "ساعة",
+        "ساعات",
+        "مقرر",
+        "مقررات",
+        "مواد",
+        "متطلب",
+        "متطلبات",
+        "تخصص",
+        "قسم",
+        "برنامج",
+        "دراسي",
+        "وش",
+        "ايش",
+        "متي",
+        "كيف",
+        "اقدر",
+        "اسجل",
+        "ادرس",
+        "ابي",
+        "ابغي",
+        "اريد",
+        "هل",
+        "about",
+        "course",
+        "courses",
+        "elective",
+        "electives",
+        "level",
+        "many",
+        "plan",
+        "prerequisites",
+        "study",
+        "what",
+        "when",
+        "which",
+    }
 )
 
 # The normalisation app/tools.py applies to a question, repeated here because backend/scripts must not
@@ -76,6 +181,10 @@ _ALEF_FORMS = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ى
 _ARABIC_DIGITS = str.maketrans(
     "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"
 )
+
+# Everything that is not a letter or a digit: a title's parentheses and commas carry no meaning, and the
+# source writes some titles with them in the wrong place («مشروعتخرج)1(»).
+_NOT_A_LETTER = re.compile(r"[^0-9\u0621-\u064aa-z]+")
 
 
 @dataclass(frozen=True)
@@ -95,14 +204,85 @@ def normalise(message: str) -> str:
     return " ".join(text.split()).lower()
 
 
+def arabic_count(count: int, one: str, two: str, few: str, many: str) -> str:
+    """The count with the Arabic form its noun takes.
+
+    One and two take their own form and no digit («مقرر واحد», «مقرران»), three to ten the plural
+    («4 مقررات»), and eleven and above the singular again («11 مقررًا»). Zero counts as a plural
+    («0 مقررات»), which is how Arabic uses it.
+    """
+    if count == 1:
+        return one
+
+    if count == 2:
+        return two
+
+    if 3 <= count <= 10 or count == 0:
+        return f"{count} {few}"
+
+    return f"{count} {many}"
+
+
+def strip_article(word: str) -> str:
+    """A word without its definite article, so «التخرج» and «تخرج» are one word."""
+    if word.startswith("ال") and len(word) > 3:
+        return word[2:]
+
+    return word
+
+
+def title_key(text: str) -> str:
+    """The comparison key for a course title: no punctuation, no article, no spaces.
+
+    The CSVs come from a source that mangles some titles («مشروعتخرج)1(» for «مشروع تخرج (1)»), so the
+    key drops every parenthesis and every space and the article of each word, and «مشروع التخرج 1» finds it.
+    """
+    return "".join(strip_article(word) for word in _words(text))
+
+
+def _words(text: str) -> list[str]:
+    """The letter-and-digit words of a text, in order, without its punctuation."""
+    return [
+        word
+        for word in (_NOT_A_LETTER.sub("", part) for part in normalise(text).split())
+        if word
+    ]
+
+
+def title_words(text: str) -> set[str]:
+    """The words of a text that can identify a course: no article, four letters or more."""
+    return {
+        strip_article(word)
+        for word in _words(text)
+        if len(strip_article(word)) >= MIN_WORD_CHARS and not word.isdigit()
+    }
+
+
+def level_number(message: str) -> int | None:
+    """The level a question names, as a digit or as an ordinal word, or None."""
+    text = normalise(message)
+
+    found = _LEVEL.search(text)
+
+    if found is not None:
+        return int(found.group(1) or found.group(2))
+
+    found = _ORDINAL_LEVEL.search(text)
+
+    if found is not None:
+        return ORDINALS[found.group(1)]
+
+    return None
+
+
 def load_plan(
     program_id: str, directory: Path = DEFAULT_PLANS_DIR
 ) -> plans.Plan:
     """The plan for `program_id`, from whichever directory holds it.
 
     The hand-supplied CSV set is what the project ships (plans-meta.csv, <program>.csv and the two
-    lookup files), and a directory of parsed JSON tables (parse_plan.py's output) is read too, so the
-    caller does not have to know which one it has.
+    lookup files), and a directory of parsed JSON tables (parse_plan.py's output) is read too, so the caller
+    does not have to know which one it has.
     """
     directory = Path(directory)
 
@@ -110,6 +290,16 @@ def load_plan(
         return plans.load_csv(program_id, directory)
 
     return plans.load(program_id, directory)
+
+
+def plan_ids(directory: Path = DEFAULT_PLANS_DIR) -> tuple[str, ...]:
+    """Every programme the directory holds a plan for."""
+    directory = Path(directory)
+
+    if (directory / "plans-meta.csv").exists():
+        return plans.program_ids(directory)
+
+    return tuple(sorted(path.stem for path in directory.glob("*.json")))
 
 
 def citation_title(plan: plans.Plan) -> str:
@@ -124,44 +314,46 @@ def citation_title(plan: plans.Plan) -> str:
 
 
 def authority_sentence(plan: plans.Plan) -> str:
-    """Where the plan comes from, in the student's words. It is never left out.
+    """Where the plan comes from, in one line. It is never left out.
 
-    A plan from مبادرة صاد is not the university's own published plan, and presenting it as one would
-    tell a student to register against a plan KSU never issued.
+    A plan from مبادرة صاد is not the university's own published plan, and presenting it as one would tell a
+    student to register against a plan KSU never issued.
     """
     if plan.authority == SAD:
         edition = f" {plan.edition}هـ" if plan.edition else ""
-        return (
-            f"هذه الخطة من مبادرة صاد{edition}، وليست الخطة المنشورة من الجامعة نفسها؛ "
-            "تأكد منها من قسمك قبل ما تبني عليها."
-        )
+        return f"الخطة من مبادرة صاد{edition} — ليست المنشورة من الجامعة."
 
     if plan.authority == OFFICIAL:
-        return "هذه الخطة هي الخطة المنشورة من الجامعة نفسها."
+        return "الخطة هي المنشورة من الجامعة نفسها."
 
-    return "مصدر هذه الخطة غير مسجل في الجدول، فتأكد منه من قسمك."
+    return "مصدر الخطة غير مسجل في الجدول — تأكد منه من قسمك."
 
 
 def answer_plan_question(
     message: str,
-    program_id: str,
+    program_id: str | None = None,
     *,
     plans_dir_or_incoming: Path = DEFAULT_PLANS_DIR,
 ) -> PlanAnswer | None:
-    """The answer for one question from one plan, or None when the table does not hold it.
+    """The answer for one question, or None when the table does not hold it.
 
-    No model is called: the table holds every number the answer states, so the text is built here. A
-    level or a course the plan does not carry answers None, and so does a question this module does not
-    recognise, so the caller falls through to the regulation path rather than reading the wrong rows.
+    With `program_id`, one plan answers. With none, a question that names a course is looked for in every
+    plan the directory holds: the one plan that carries it answers, several plans ask which one, and a course
+    no plan carries answers None.
+
+    No model is called: the table holds every number the answer states, so the text is built here. A level or
+    a course the plan does not carry answers None, and so does a question this module does not recognise, so
+    the caller falls through to the regulation path rather than reading the wrong rows.
     """
-    plan = load_plan(program_id, plans_dir_or_incoming)
     text = normalise(message)
 
-    asked_level = _LEVEL.search(text)
+    if program_id is None:
+        return _answer_without_a_program(text, Path(plans_dir_or_incoming))
 
-    if asked_level is not None:
-        number = int(asked_level.group(1) or asked_level.group(2))
+    plan = load_plan(program_id, plans_dir_or_incoming)
+    number = level_number(message)
 
+    if number is not None:
         try:
             found_level = plans.level(plan, number)
         except plans.PlanError:
@@ -169,22 +361,73 @@ def answer_plan_question(
 
         return _answer(plan, _level_text(plan, found_level))
 
-    found_course = _course_in(plan, text)
+    named = _courses_named(plan, text)
 
-    if found_course is not None:
-        found_level = _level_holding(plan, found_course)
+    if len(named) > 1:
+        # Two courses answer the same words: picking one would answer the wrong course.
+        return None
+
+    if named:
+        found_level = _level_holding(plan, named[0])
 
         if found_level is None:
             return None
 
-        return _answer(plan, _course_text(plan, found_course, found_level))
+        return _answer(plan, _course_text(plan, named[0], found_level))
+
+    if _ELECTIVES_QUESTION.search(text):
+        return _answer(plan, _electives_text(plan))
+
+    if _TOTAL_QUESTION.search(text) and _REMAINING_QUESTION.search(text) is None:
+        return _answer(plan, _total_text(plan))
 
     if _PREREQUISITE_QUESTION.search(text):
-        # A course question whose course the plan does not hold: answering the plan's levels instead
-        # would answer a different question.
+        # A course question whose course the plan does not hold: answering the plan's levels instead would
+        # answer a different question.
         return None
 
     return _answer(plan, _overview_text(plan))
+
+
+def _answer_without_a_program(text: str, directory: Path) -> PlanAnswer | None:
+    """The answer for a question that names a course but no programme.
+
+    The one plan that holds the course answers it, naming that plan; several plans ask which one, and name
+    themselves, because choosing one would answer from a plan the student never mentioned. A question that names
+    no course code costs no plan load at all.
+    """
+    if _CODE_IN_QUESTION.search(text) is None:
+        return None
+
+    holders: list[tuple[plans.Plan, plans.Course]] = []
+
+    for program_id in plan_ids(directory):
+        try:
+            plan = load_plan(program_id, directory)
+        except (OSError, ValueError):
+            continue
+
+        named = _courses_named(plan, text)
+
+        if len(named) == 1:
+            holders.append((plan, named[0]))
+
+    if not holders:
+        return None
+
+    if len(holders) == 1:
+        plan, found = holders[0]
+        found_level = _level_holding(plan, found)
+
+        if found_level is None:
+            return None
+
+        return _answer(plan, _course_text(plan, found, found_level))
+
+    codes = "، ".join(sorted({row.code or row.title for _, row in holders}))
+    titles = "، ".join(plan.title for plan, _ in holders)
+
+    return _uncited(f"{codes} موجود في أكثر من خطة: {titles}. أي تخصص تبي؟")
 
 
 def _answer(plan: plans.Plan, text: str) -> PlanAnswer:
@@ -196,18 +439,27 @@ def _answer(plan: plans.Plan, text: str) -> PlanAnswer:
     )
 
 
+def _uncited(text: str) -> PlanAnswer:
+    """An answer that names several plans, so it cites none of them."""
+    return PlanAnswer(text=text, citation_title="", citation_url=CITATION_URL)
+
+
+def _level_total(found_level: plans.Level) -> int:
+    """The level's stated total, or the hours its rows carry when it states none."""
+    if found_level.total_credits is not None:
+        return found_level.total_credits
+
+    return found_level.credits
+
+
 def _level_text(plan: plans.Plan, found_level: plans.Level) -> str:
     """One level's courses, a line each, and the level's row total."""
-    total = (
-        found_level.total_credits
-        if found_level.total_credits is not None
-        else found_level.credits
-    )
     lines = [
         f"مستوى {found_level.level} في خطة {plan.title} — "
-        f"{len(found_level.courses)} مقرر:",
+        f"{arabic_count(len(found_level.courses), *COURSES)}:",
         *(row.describe() for row in found_level.courses),
-        f"المجموع: {total} ساعة.",
+        # The level's total is the table's own cell, so it is written as the table writes it.
+        f"المجموع: {_level_total(found_level)} ساعة.",
         authority_sentence(plan),
     ]
 
@@ -217,10 +469,10 @@ def _level_text(plan: plans.Plan, found_level: plans.Level) -> str:
 def _course_text(
     plan: plans.Plan, found: plans.Course, found_level: plans.Level
 ) -> str:
-    """One course: its level, its prerequisites, its co-requisite and its hours gate."""
+    """One course: its level, its prerequisites, its co-requisite and when it is taken."""
     label = f"{found.code} — " if found.code else ""
     lines = [
-        f"{label}{found.title} ({found.credits} ساعة) في مستوى "
+        f"{label}{found.title}، {arabic_count(found.credits, *HOURS)}، في مستوى "
         f"{found_level.level} من خطة {plan.title}."
     ]
 
@@ -238,56 +490,149 @@ def _course_text(
 
     if found.min_completed_hours is not None:
         lines.append(
-            f"يحتاج {found.min_completed_hours} ساعة مكتملة، فمستوى {found_level.level} "
-            "اقتراح وليس قيدًا: تأخذه متى ما كملت الساعات، وغالبًا في آخر فصل أو في الصيف."
+            f"يحتاج {arabic_count(found.min_completed_hours, *HOURS)} مكتملة، فمستوى "
+            f"{found_level.level} اقتراح وليس قيدًا: تأخذه متى ما كملت الساعات، وغالبًا في آخر "
+            "فصل أو في الصيف."
+        )
+    elif _is_field_training(found):
+        # The table records no hours gate for it, and the answer must not claim one: what gates it
+        # is its prerequisites, and where it usually falls is the end of the plan.
+        lines.append(
+            "الجدول ما يحدد له ساعات مكتملة، فمتطلباته السابقة هي اللي تحكم التسجيل، وعادةً "
+            "يؤخذ في آخر فصل أو في الصيف."
         )
 
     lines.append(authority_sentence(plan))
 
     return "\n".join(lines)
+
+
+def _electives_text(plan: plans.Plan) -> str:
+    """The elective pools: each one's hours and the courses it offers."""
+    if not plan.pools:
+        return "\n".join(
+            [
+                f"خطة {plan.title}: ما فيه مواد اختيارية في الجدول.",
+                authority_sentence(plan),
+            ]
+        )
+
+    lines = [
+        f"المواد الاختيارية في خطة {plan.title} — "
+        f"{arabic_count(plan.pool_credits, *HOURS)} موزعة على "
+        f"{arabic_count(len(plan.pools), *POOLS)}:"
+    ]
+
+    for pool in plan.pools:
+        offered = "، ".join(
+            f"{row.code} {row.title}" if row.code else row.title
+            for row in pool.courses
+        )
+        lines.append(f"- {pool.name} ({arabic_count(pool.credits, *HOURS)}): {offered}.")
+
+    lines.append(authority_sentence(plan))
+
+    return "\n".join(lines)
+
+
+def _total_text(plan: plans.Plan) -> str:
+    """The programme's total, and the three parts it is made of."""
+    parts = [
+        f"{arabic_count(plans.COMMON_FIRST_YEAR_CREDITS, *HOURS)} السنة الأولى المشتركة"
+    ]
+
+    if plan.pool_credits:
+        parts.append(f"{arabic_count(plan.pool_credits, *HOURS)} مواد اختيارية")
+
+    parts.append(f"{arabic_count(plan.row_credits, *HOURS)} في صفوف الخطة")
+
+    return "\n".join(
+        [
+            f"تخصص {plan.title} {arabic_count(plan.total_credits, *HOURS)}: "
+            + " + ".join(parts)
+            + ".",
+            authority_sentence(plan),
+        ]
+    )
 
 
 def _overview_text(plan: plans.Plan) -> str:
     """The levels the plan holds, with each level's course count and hours."""
-    lines = [f"خطة {plan.title} فيها {len(plan.levels)} مستوى:"]
+    lines = [
+        f"خطة {plan.title} فيها {arabic_count(len(plan.levels), *LEVELS)}:"
+    ]
 
     for one_level in plan.levels:
-        total = (
-            one_level.total_credits
-            if one_level.total_credits is not None
-            else one_level.credits
-        )
         lines.append(
-            f"- مستوى {one_level.level}: {len(one_level.courses)} مقرر، {total} ساعة."
+            f"- مستوى {one_level.level}: "
+            f"{arabic_count(len(one_level.courses), *COURSES)}، "
+            f"{arabic_count(_level_total(one_level), *HOURS)}."
         )
 
-    lines.append(f"مجموع ساعات صفوف الخطة {plan.row_credits} ساعة.")
+    lines.append(
+        f"مجموع ساعات صفوف الخطة {arabic_count(plan.row_credits, *HOURS)}."
+    )
     lines.append(authority_sentence(plan))
 
     return "\n".join(lines)
 
 
-def _course_in(plan: plans.Plan, text: str) -> plans.Course | None:
-    """The course a question names, by code first and then by title, or None.
+def _is_field_training(found: plans.Course) -> bool:
+    """Whether a course is field training, which the plan puts at its end."""
+    return "تدريب" in title_key(found.title)
 
-    The longest code, then the longest title, is taken first, so a course is never matched on a part
-    of another course's name.
+
+def _courses_named(plan: plans.Plan, text: str) -> list[plans.Course]:
+    """Every course in the plan the question names, by code first and then by title.
+
+    The code is exact: its letters and digits, with no digit beside them. The title is compared on
+    `title_key`, so a title the source mangled still matches. When no title matches whole, the plan's own
+    words are tried: a word of a title that only one course carries («تدريب») names that course, and the
+    plan's own name never does.
     """
-    for row in sorted(
-        plan.courses, key=lambda course: len(course.code or ""), reverse=True
-    ):
-        if row.code and _code_pattern(row.code).search(text):
-            return row
+    by_code = [
+        row
+        for row in plan.courses
+        if row.code and _code_pattern(row.code).search(text)
+    ]
 
-    for row in sorted(
-        plan.courses, key=lambda course: len(course.title), reverse=True
-    ):
-        title = normalise(row.title)
+    if by_code:
+        return by_code
 
-        if len(title) >= MIN_TITLE_CHARS and title in text:
-            return row
+    key = title_key(text)
+    by_title = [
+        row
+        for row in plan.courses
+        if len(title_key(row.title)) >= MIN_TITLE_CHARS
+        and title_key(row.title) in key
+    ]
 
-    return None
+    if by_title:
+        return by_title
+
+    return _courses_by_word(plan, text)
+
+
+def _courses_by_word(plan: plans.Plan, text: str) -> list[plans.Course]:
+    """The courses a distinctive word of the question names.
+
+    A word counts only when one course of the plan carries it, so «تدريب» names the one training course
+    and «معلومات» names none of the four that share it. The plan's own name is never a course name.
+    """
+    words = title_words(text) - title_words(plan.title) - _STOPWORDS
+    carriers: dict[str, list[plans.Course]] = {}
+
+    for row in plan.courses:
+        for word in title_words(row.title) & words:
+            carriers.setdefault(word, []).append(row)
+
+    found: list[plans.Course] = []
+
+    for rows in carriers.values():
+        if len(rows) == 1 and rows[0] not in found:
+            found.append(rows[0])
+
+    return found
 
 
 def _code_pattern(code: str) -> re.Pattern[str]:
@@ -312,7 +657,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Answer one study-plan question from the plan table, with no model call."
     )
-    parser.add_argument("--program", required=True, help="program id, e.g. swe")
+    parser.add_argument(
+        "--program",
+        default=None,
+        help="program id, e.g. swe; leave it out when the question names a course only",
+    )
     parser.add_argument("--question", required=True, help="the student's question")
     parser.add_argument(
         "--incoming-dir",
@@ -322,8 +671,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    # A course title and a citation can be Arabic: do not let a redirected stdout on Windows
-    # turn that into a UnicodeEncodeError.
+    # A course title and a citation can be Arabic: do not let a redirected stdout on Windows turn that
+    # into a UnicodeEncodeError.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
@@ -341,7 +690,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(result.text)
-    print(f"\nالمصدر: {result.citation_title}")
+    if result.citation_title:
+        print(f"\nالمصدر: {result.citation_title}")
     return 0
 
 
