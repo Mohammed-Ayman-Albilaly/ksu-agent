@@ -14,3 +14,4 @@ langchain-core==1.8.4
 langchain-openai==1.8.5
 pymupdf==2.1
 tiktoken==0.13.0
+tzdata==2025.2

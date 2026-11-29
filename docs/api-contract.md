@@ -180,9 +180,15 @@ It is cited against the page the rows were read from —
 `https://dar.ksu.edu.sa/ar/current` — so the student can open the table. A question
 whose date the table does not carry (the add and drop period, for example) answers one
 fixed sentence saying the table does not carry it and pointing at عمادة القبول والتسجيل,
-never a guess, and it is cited against the same page. The route is `calendar` and is
-decided by the regex in `backend/app/intent.py` only; a bare `متى` does not take it,
-because it is also the plan and regulation questions' word.
+never a guess, and it is cited against the same page. A question about tomorrow
+(`هل بكرة دوام`) is answered from the table too, in one paragraph: the weekend when it
+falls on a Friday or a Saturday, the break the table carries when one covers it, and
+otherwise a working day unless the university announces one. A question about the next
+academic year (`السنة الجاية`) is answered from the row whose term names a later year,
+never from this year's rows. The route is `calendar` and is decided by the regex in
+`backend/app/intent.py` only; a bare `متى` does not take it, because it is also the plan
+and regulation questions' word, while a bare `كم باقي` does, because it asks how many days
+are left and names no event.
 
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a

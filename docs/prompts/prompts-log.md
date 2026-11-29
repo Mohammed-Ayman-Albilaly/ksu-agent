@@ -176,3 +176,7 @@ When this step is done, delegate every next coding step (the calendar and after)
 ## Prompt 29
 
 Nearest event: the code is right, fix the two tests to 13, and the answer must name the event (بداية الاختبارات النهائية). Questions about الإجازة still use next_break. Commit locally only: do NOT push or open a PR. Keep using the Developer sub-agent. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 30
+
+Add tzdata to requirements.txt. I tested offline and these fail: "متى يبدا الترم الثاني" gives أسبوع التعزيز (must be بداية الدراسة للفصل الثاني; ترم = فصل); "متى تبدأ الدراسة السنة الجاية" gives term 2 (must be the 2027/2028 start); "كم باقي", "متى بداية الصيفي" and "هل بكرة دوام" get no route (بكرة: say if tomorrow is Friday/Saturday or inside a break in the table, else that the table shows no holiday). Fix each, add each as a test, Developer sub-agent, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.

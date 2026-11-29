@@ -24,15 +24,20 @@ that day, and no date in it comes from a model.
 
 These shapes are recognised, in this order:
 
+* tomorrow — «هل بكرة دوام» — whether it is the weekend, a break the table carries
+  or a working day, in one paragraph, from the table alone;
+* the next academic year — «متى تبدأ الدراسة السنة الجاية» — the row whose term names
+  a year after the calendar's own, and never this year's rows;
 * when the final exams start — «متى الاختبارات النهائية» — the next event whose label
   names them, its date in both calendars, and the days left;
 * a date the table does not carry — «متى آخر موعد للحذف والإضافة» — the fixed sentence
   `NOT_IN_TABLE`, which points at عمادة القبول والتسجيل. It is never a guess;
-* an event the question names — «متى إجازة عيد الفطر» — that event, its date and the
-  days left; a row that has passed says how long ago it was, because the table does
-  carry it;
+* an event the question names — «متى إجازة عيد الفطر», «متى يبدأ الترم الثاني» — that
+  event, its date and the days left; a row that has passed says how long ago it was,
+  because the table does carry it;
 * the next break — «متى أقرب إجازة» — the next row whose label is a break;
-* the next row of any kind — «وش في التقويم» — for a question that names no event.
+* the next row of any kind — «كم باقي», «وش في التقويم» — for a question that names
+  no event; its label is named beside the count, because a number alone is no answer.
 
 A question this module does not recognise answers None, so the caller falls through to
 the regulation path instead of inventing an answer.
@@ -162,13 +167,10 @@ _GENERIC = frozenset(
     {
         "اسبوع",
         "اكاديمي",
-        "اول",
         "بدايه",
         "بعد",
         "تعزيز",
         "تاريخ",
-        "ثاني",
-        "ثالث",
         "دراسه",
         "دراسي",
         "عام",
@@ -189,6 +191,17 @@ _GENERIC = frozenset(
 # are the words that tell «بداية إجازة عيد الفطر المبارك» from the other breaks.
 MIN_WORD_CHARS = 3
 
+# The words a student uses for the same thing the table names differently: a term is a
+# «فصل» and a «ترم», and the summer term is the table's «الصيفي» and a student's
+# «الصيف». They are one word here, so «الترم الثاني» names the row «الفصل الدراسي
+# الثاني» names, and «الصيف» reaches the row «الفصل الدراسي الصيفي» reaches.
+_SYNONYMS = {"ترم": "فصل", "صيف": "صيفي"}
+
+# The article and the prepositions a word can carry: a label writes «للفصل الدراسي
+# الثاني», and a student writes «الفصل الدراسي الثاني», so both are the same word once
+# these are taken off.
+_PREFIXES = ("وال", "بال", "كال", "فال", "لل", "ال")
+
 # What a question names when it is about the calendar at all, which is what the route in
 # app.intent asks this module. It is the module's own vocabulary rather than the router's, so a
 # question cannot be routed here and then answered as if it were about something else.
@@ -199,6 +212,10 @@ _CALENDAR_QUESTION = re.compile(
     r"|نهاي[هة]\s*(?:ال)?(?:دراس[هة]|فصل|ترم|اختبارات)"
     r"|(?:ال)?حذف\s*و\s*(?:ال)?اضاف[هة]"
     r"|اخر\s*موعد|last\s+day"
+    r"|كم\s*(?:باقي|بقي|متبقي)"
+    r"|بكره|بكرة|غدا|tomorrow"
+    r"|(?:ال)?سنه\s+(?:ال)?(?:جايه|قادمه|جديده)"
+    r"|(?:ال)?عام\s+(?:ال)?(?:جاي|قادم|جديد)|next\s+(?:academic\s+)?year"
     r"|calendar"
 )
 
@@ -216,8 +233,26 @@ _CALENDAR_TOPIC = re.compile(
     r"|(?:ال)?دراس[هة]"
     r"|(?:ال)?اختبارات"
     r"|(?:ال)?فصل\s*(?:ال)?دراسي|(?:ال)?ترم"
-    r"|عيد|semester|term"
+    r"|عيد|صيف|صيفي|semester|term"
 )
+
+# What a question says when it asks about the next academic year: «السنة الجاية»,
+# «السنة القادمة» and «العام الجاي» are the next year, never the next term of this one.
+# The questions arrive as typed, so both spellings of the final letter are accepted:
+# «السنة الجاية» carries ة where «السنه الجايه» carries ه.
+_NEXT_YEAR = re.compile(
+    r"(?:ال)?سن(?:ه|ة)\s+(?:ال)?(?:جاي(?:ه|ة)|قادم(?:ه|ة)|جديد(?:ه|ة))"
+    r"|(?:ال)?عام\s+(?:ال)?(?:جاي|قادم|جديد)"
+    r"|next\s+(?:academic\s+)?year"
+)
+
+# What a question says when it asks about tomorrow: «بكرة» and «غدا» are the day after
+# today, which is a date of its own.
+_TOMORROW = re.compile(r"بكره|بكرة|غدا(?!ء)|tomorrow")
+
+# Friday and Saturday are the weekend, which is the two days a student has no work.
+FRIDAY = 4
+SATURDAY = 5
 
 # What a question about the final exams asks.
 _FINALS_QUESTION = re.compile(
@@ -349,11 +384,27 @@ def _words(text: str) -> list[str]:
     ]
 
 
+def _word_key(word: str) -> str:
+    """One word as it is compared: no article or preposition, and the table's own word.
+
+    «للفصل» is «فصل», and «الترم» is «فصل» too: the article and the preposition a
+    word carries are taken off, and the two words a student and the table use for one
+    thing are one word here.
+    """
+    bare = word
+    for prefix in _PREFIXES:
+        if bare.startswith(prefix) and len(bare) > len(prefix) + 2:
+            bare = bare[len(prefix) :]
+            break
+
+    return _SYNONYMS.get(bare, bare)
+
+
 def _keys(text: str) -> set[str]:
     """The words of a text that can name an event: no article, three letters or more."""
     keys = set()
     for word in _words(text):
-        key = strip_article(word)
+        key = _word_key(word)
         if len(key) >= MIN_WORD_CHARS and not key.isdigit():
             keys.add(key)
 
@@ -362,12 +413,12 @@ def _keys(text: str) -> set[str]:
 
 def _phrase_words(text: str) -> list[str]:
     """A question's own words in order, without the words it asks with."""
-    return [word for word in _words(text) if strip_article(word) not in _ASKING]
+    return [word for word in _words(text) if _word_key(word) not in _ASKING]
 
 
 def _label_key(label: str) -> str:
     """One label as it is compared: no article, no punctuation, one space."""
-    return " ".join(strip_article(word) for word in _words(label))
+    return " ".join(_word_key(word) for word in _words(label))
 
 
 def events_named(table: Calendar, text: str) -> list[CalendarEvent]:
@@ -441,6 +492,72 @@ def finals_event(
     ]
 
     return min(upcoming, key=lambda event: event.start, default=None)
+
+
+def _years(text: str) -> tuple[int, ...]:
+    """The four-digit years a text carries: «2027 / 2028» is (2027, 2028)."""
+    return tuple(int(part) for part in re.findall(r"[0-9]{4}", text))
+
+
+def next_year_event(
+    table: Calendar, *, today: date | None = None
+) -> CalendarEvent | None:
+    """The row naming an academic year after the calendar's own, or None.
+
+    The table carries next year's first day as a row of its own, whose term names
+    2027 / 2028 where the calendar's year is 2026-2027. A question about the next
+    year is answered from that row and never from this year's rows, so it is never
+    answered with a term that has already begun. The row of today counts, and the
+    earliest such row answers when none is still ahead.
+    """
+    day = today if today is not None else today_in_riyadh()
+    own = _years(table.year)
+    if not own:
+        return None
+
+    later = [
+        event
+        for event in table.events
+        if (named := _years(event.term) or _years(event.label))
+        and min(named) > own[0]
+    ]
+    if not later:
+        return None
+
+    upcoming = [event for event in later if event.start >= day]
+
+    return (
+        min(upcoming, key=lambda event: event.start)
+        if upcoming
+        else min(later, key=lambda event: event.start)
+    )
+
+
+def tomorrow_text(table: Calendar, day: date) -> str:
+    """Whether tomorrow is a working day, in one paragraph, from the table alone.
+
+    Tomorrow is the weekend when it falls on a Friday or a Saturday, a break when the
+    table carries one that covers it, and otherwise a working day unless the university
+    announces one. The table is all that is said here, and no model is asked.
+    """
+    tomorrow = day + timedelta(days=1)
+    when = date_text(tomorrow)
+
+    if tomorrow.weekday() in (FRIDAY, SATURDAY):
+        return f"بكرة {when}: الويكند، وما فيه دوام."
+
+    inside = [
+        event for event in table.events if event.start <= tomorrow <= event.end
+    ]
+    breaks = [event for event in inside if is_break(event)]
+
+    if breaks:
+        return f"بكرة {when}: إجازة «{breaks[0].label}»."
+
+    return (
+        f"بكرة {when}: الجدول ما فيه إجازة على هالتاريخ، "
+        "فاليوم دوام إلا إذا أعلنت الجامعة غير ذلك."
+    )
 
 
 def named_event(
@@ -682,6 +799,14 @@ def answer_calendar_question(
     text = normalise(message)
     table = load(path)
     day = today if today is not None else today_in_riyadh()
+
+    if _TOMORROW.search(text):
+        return _answer(table, tomorrow_text(table, day))
+
+    if _NEXT_YEAR.search(text):
+        found = next_year_event(table, today=day)
+
+        return _answer(table, _event_text(found, day)) if found else _fallback(table)
 
     if _FINALS_QUESTION.search(text):
         found = finals_event(table, today=day)

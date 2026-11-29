@@ -23,6 +23,21 @@ CALENDAR_QUESTIONS = (
     "متى إجازة عيد الفطر؟",
     "when is the final exam period?",
     "when does the holiday start?",
+    # A term is a فصل and a ترم, so the second term's start is a date question.
+    "متى يبدا الترم الثاني",
+    # The next academic year is a date question of its own.
+    "متى تبدأ الدراسة السنة الجاية",
+    "متى تبدأ الدراسة السنة القادمة",
+    "متى بداية الدراسة العام الجاي",
+    # A bare «كم باقي» asks how many days are left, and names no event.
+    "كم باقي",
+    # The summer term is «الصيفي» in the table and «الصيف» to a student.
+    "متى بداية الصيفي",
+    "متى بداية الصيف",
+    # «بكرة» and «غدا» ask about tomorrow, which is a date too.
+    "هل بكرة دوام",
+    "هل غدا دوام",
+    "هل الدوام بكرة",
 )
 
 # Every one of these is a question about something else, and the calendar must not

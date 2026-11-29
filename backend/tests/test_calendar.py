@@ -86,6 +86,17 @@ EVENTS = [
         "start_hijri": "1449-01-17",
         "end_hijri": "1449-01-17",
     },
+    # Next year's first day, in the table's own fourth table: its term names an
+    # academic year after the calendar's own, so a question about the next year is
+    # answered from this row and never from the current year's rows.
+    {
+        "label": "بداية الدراسة للعام الدراسي",
+        "term": "العام الدراسي 2027 / 2028 م",
+        "start": "2027-08-29",
+        "end": "2027-08-29",
+        "start_hijri": "1449-03-27",
+        "end_hijri": "1449-03-27",
+    },
 ]
 
 # The last day of the first term's mid-year break: the finals of term one are then
@@ -241,7 +252,8 @@ def test_days_left_with_no_event_counts_to_the_next_one(table):
 
 
 def test_days_left_names_nothing_when_the_table_holds_no_such_event(table):
-    assert calendar_answers.days_left(table, "إجازة الصيف الطويلة", today=TODAY) is None
+    """«إجازة الربيع» is no row of the table: «الصيف» is the summer term's row."""
+    assert calendar_answers.days_left(table, "إجازة الربيع", today=TODAY) is None
 
 
 # --- the answers ------------------------------------------------------------
@@ -257,6 +269,95 @@ def test_the_next_holiday_answers_with_its_label_its_date_and_the_days_left(tmp_
         "الموعد: الأحد 27 ديسمبر 2026م (18 رجب 1448هـ).\n"
         "باقي 27 يومًا."
     )
+
+
+def test_a_question_about_the_second_term_names_the_second_terms_start(tmp_path):
+    """«الترم الثاني» is «الفصل الدراسي الثاني»: a term is a فصل and a ترم."""
+    result = ask("متى يبدا الترم الثاني", write_calendar(tmp_path))
+
+    assert result is not None
+    assert "«بداية الدراسة للفصل الدراسي الثاني»" in result.text
+    assert "10 يناير 2027" in result.text
+
+
+# The three ways a student says «the next academic year»: none of them means the
+# next term of the current one, and the table carries that year's own first day.
+NEXT_YEAR_QUESTIONS = (
+    "متى تبدأ الدراسة السنة الجاية",
+    "متى تبدأ الدراسة السنة القادمة",
+    "متى بداية الدراسة العام الجاي",
+)
+
+
+@pytest.mark.parametrize("question", NEXT_YEAR_QUESTIONS)
+def test_a_question_about_the_next_year_names_that_years_row(question, tmp_path):
+    result = ask(question, write_calendar(tmp_path))
+
+    assert result is not None
+    assert "«بداية الدراسة للعام الدراسي»" in result.text
+    assert "29 أغسطس 2027" in result.text
+    assert "العام الدراسي 2027 / 2028 م" in result.text
+
+
+def test_a_bare_days_left_question_answers_to_the_nearest_row(tmp_path):
+    """«كم باقي» with no event named is a days-left question, not a fallback."""
+    result = ask("كم باقي", write_calendar(tmp_path))
+
+    assert result is not None
+    assert "باقي 13 يومًا." in result.text
+    assert "«بداية الاختبارات النهائية»" in result.text
+
+
+# The three ways a student says «the summer term starts», all of them the row whose
+# label names the summer term: «الصيفي» is the table's word and «الصيف» the student's.
+SUMMER_QUESTIONS = (
+    "متى بداية الصيفي",
+    "متى بداية الصيف",
+    "متى يبدأ الفصل الصيفي",
+)
+
+
+@pytest.mark.parametrize("question", SUMMER_QUESTIONS)
+def test_the_summer_terms_start_is_found_by_its_own_words(question, tmp_path):
+    result = ask(question, write_calendar(tmp_path))
+
+    assert result is not None
+    assert "«بداية الدراسة للفصل الدراسي الصيفي»" in result.text
+    assert "22 يونيو 2027" in result.text
+
+
+# «بكرة» and «غدا» ask about tomorrow, which is answered from the table in code:
+# 2 December is a Wednesday, so tomorrow is a Thursday with no row on it.
+TOMORROW_QUESTIONS = ("هل بكرة دوام", "هل غدا دوام", "هل الدوام بكرة")
+
+
+@pytest.mark.parametrize("question", TOMORROW_QUESTIONS)
+def test_a_question_about_tomorrow_answers_from_the_table(question, tmp_path):
+    result = ask(question, write_calendar(tmp_path), today=date(2026, 12, 2))
+
+    assert result is not None
+    assert "الخميس 3 ديسمبر 2026م" in result.text
+    assert "ما فيه إجازة" in result.text
+    assert "دوام" in result.text
+
+
+def test_a_question_about_tomorrow_that_is_the_weekend_says_so(tmp_path):
+    """3 December is a Thursday, so tomorrow is a Friday: the weekend, no work."""
+    result = ask("هل بكرة دوام", write_calendar(tmp_path), today=date(2026, 12, 3))
+
+    assert result is not None
+    assert "الجمعة 4 ديسمبر 2026م" in result.text
+    assert "الويكند" in result.text
+    assert "ما فيه دوام" in result.text
+
+
+def test_a_question_about_tomorrow_that_is_a_break_names_the_break(tmp_path):
+    """26 December is a Saturday, so tomorrow is the mid-year break's first day."""
+    result = ask("هل بكرة دوام", write_calendar(tmp_path), today=date(2026, 12, 26))
+
+    assert result is not None
+    assert "الأحد 27 ديسمبر 2026م" in result.text
+    assert "«بداية إجازة منتصف العام الدراسي»" in result.text
 
 
 def test_the_days_left_to_the_finals_answer_with_the_count(tmp_path):
