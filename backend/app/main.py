@@ -407,6 +407,13 @@ def _plan_answer(
     logged: its message can name a file, and the question is never logged.
     """
     try:
+        if route is not None and intent.needs_a_track(route):
+            # The programme's plans exist; the student only left out which track, so the answer asks.
+            return plans_answer.answer_track_question(
+                route.removeprefix(intent.PLAN_PREFIX),
+                plans_dir_or_incoming=get_plan_source(),
+            )
+
         return plans_answer.answer_plan_question(
             message,
             intent.plan_program(route) if route is not None else None,

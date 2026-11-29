@@ -97,6 +97,11 @@ PLAN_TRACKS: tuple[tuple[str, str], ...] = (
     ("علم البيانات", "it-dsai"),
 )
 
+# The programme whose three plans a track decides. Its name alone names no plan of its own, so a question
+# that carries it and no track takes this route: the answer names the tracks and asks which one.
+IT_PROGRAMME = "it"
+TRACK_ROUTE = f"{PLAN_PREFIX}{IT_PROGRAMME}"
+
 # Every plan id `plans.load_csv` reads, in the catalogue's order.
 PLAN_ROUTES: tuple[str, ...] = (
     "swe",
@@ -288,6 +293,10 @@ def detect_plan_route(message: str) -> str | None:
 
     program = _named_plan(text, PLAN_PROGRAMMES)
 
+    if program == IT_PROGRAMME:
+        # تقنية المعلومات publishes one plan per track, so the question is which track, never a guess.
+        return TRACK_ROUTE
+
     if program not in PLAN_ROUTES:
         return None
 
@@ -304,21 +313,40 @@ def plan_program(route: str) -> str:
     return program
 
 
+def needs_a_track(route: str) -> bool:
+    """Whether a route names a programme whose three plans a track decides."""
+    return route == TRACK_ROUTE
+
+
 def _named_plan(
     text: str, vocabulary: tuple[tuple[str, str], ...]
 ) -> str | None:
     """The id of the longest name in `vocabulary` the question carries, or None.
 
     The longest name wins, so «تقنية المعلومات - مسار الأمن السيبراني» is the track and not the
-    programme both names share.
+    programme both names share. A name is compared with the article ال taken off every word, so
+    «هندسة برمجيات» is the same name as «هندسة البرمجيات».
     """
+    bare = _without_articles(text)
     found = [
-        (normalise(name), plan_id)
+        (bare_name, plan_id)
         for name, plan_id in vocabulary
-        if normalise(name) in text
+        if (bare_name := _without_articles(normalise(name))) in bare
     ]
 
     return max(found, key=lambda entry: len(entry[0]))[1] if found else None
+
+
+def _without_articles(text: str) -> str:
+    """The text with the article ال taken off every word.
+
+    A student typing in a hurry drops it: «هندسة برمجيات» names the same programme as
+    «هندسة البرمجيات», and both are compared in this form.
+    """
+    return " ".join(
+        word[2:] if word.startswith("ال") and len(word) > 3 else word
+        for word in text.split()
+    )
 
 
 def _asked_route(message: str, *, client, config) -> str:

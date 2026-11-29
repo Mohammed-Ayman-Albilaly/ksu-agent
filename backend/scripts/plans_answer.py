@@ -9,18 +9,22 @@ and none is called for anything else it answers.
 These shapes are recognised, in this order:
 
 * a level listing — «وش مستوى ٥», «المستوى الخامس», «what is in level 5» — the level's courses, one line
-  each as `code  title  N CH`, and the level's row total;
+  each as `code  title  N ساعات`, and the level's row total;
 * a course question — «وش متطلب X», «prerequisites for X», «متى أقدر أسجل X» — the course, its level, its
   prerequisites, its co-requisites and, when it has one, its hours gate. A gated course is taken once its
   hours are met, so its level is a suggestion, and the answer says so; a course the table records no gate
   for says that instead;
-* the elective pools — «وش المواد الاختيارية» — each pool's name, hours and the courses it offers;
+* the elective pools — «وش المواد الاختيارية» — each pool's name and hours, one line each, and an offer to
+  show one pool's courses; a question that names one pool gets that pool's courses and hours, and nothing else;
 * the programme total — «كم ساعة تخصص X» — the total, and the split into the common first year, the
   elective pools and the rows of the plan;
 * a question about the plan itself, which lists the levels the table holds.
 
 A question that names a course but no programme is answered when exactly one plan holds that course, and asks
 which programme when several do. A programme is never guessed.
+
+A programme whose three plans a track decides — تقنية المعلومات — answers with its tracks and asks which one, and
+cites no plan, because none has been chosen yet.
 
 The authority is stated every time, in one line: a plan from مبادرة صاد is never presented as the university's
 own (docs/superpowers/specs/2026-11-24-study-plans-design.md, section 6b).
@@ -90,6 +94,10 @@ COURSES = ("مقرر واحد", "مقرران", "مقررات", "مقررًا")
 HOURS = ("ساعة واحدة", "ساعتان", "ساعات", "ساعة")
 LEVELS = ("مستوى واحد", "مستويان", "مستويات", "مستوى")
 POOLS = ("مجموعة واحدة", "مجموعتان", "مجموعات", "مجموعة")
+TRACKS = ("مسار واحد", "مساران", "مسارات", "مسارًا")
+
+# The programme whose three plans a track decides. Its name alone names no plan of its own.
+IT_PROGRAMME = "it"
 
 # What a course question asks for: the course's prerequisites, which the table holds for a course of its
 # own. A question carrying one of these and naming no course in the plan answers nothing, so the caller falls
@@ -98,6 +106,42 @@ _PREREQUISITE_QUESTION = re.compile(r"متطلب|متطلبات|prerequisites?")
 
 # What a question about the elective pools asks.
 _ELECTIVES_QUESTION = re.compile(r"اختيار|elective")
+
+# What a question that asks for one group of electives says, whether or not the table holds that group:
+# «مجموعة» names a group, and «متطلبات» names a requirement group.
+_NAMES_A_POOL = re.compile(r"مجموعة|مجموعات|متطلب|متطلبات|group")
+
+# «مقررات مجموعة X» asks for one group's courses, whatever else its words match: a course title the
+# question happens to carry is not the answer to it.
+_NAMES_A_GROUP = re.compile(r"مجموعة|مجموعات|group")
+
+# Offered after the pools, so the student can ask for one group's courses instead of reading them all.
+OFFER_A_POOL = "تبي أشوف مقررات مجموعة معينة؟"
+
+# The words every pool's name carries, or that every electives question carries: they say nothing about which
+# pool a question means.
+_POOL_GENERIC = frozenset(
+    {
+        "متطلب",
+        "متطلبات",
+        "مجموعه",
+        "مجموعات",
+        "اختيار",
+        "اختياري",
+        "اختياريه",
+        "مواد",
+        "مقرر",
+        "مقررات",
+    }
+)
+
+# A word of a pool's name is three letters or more: «قسم» is the word that says which pool «متطلبات من داخل
+# القسم» is, and it is shorter than a course title's word.
+MIN_POOL_WORD_CHARS = 3
+
+# The words that tell a pool inside the department from one outside it.
+INSIDE = "داخل"
+OUTSIDE = "خارج"
 
 # What a question about the programme's total asks. A question with «باقي» in it asks what the student has left,
 # which is the student's own record and not the plan's total.
@@ -361,6 +405,9 @@ def answer_plan_question(
 
         return _answer(plan, _level_text(plan, found_level))
 
+    if _ELECTIVES_QUESTION.search(text) and _NAMES_A_GROUP.search(text):
+        return _electives(plan, text)
+
     named = _courses_named(plan, text)
 
     if len(named) > 1:
@@ -376,7 +423,7 @@ def answer_plan_question(
         return _answer(plan, _course_text(plan, named[0], found_level))
 
     if _ELECTIVES_QUESTION.search(text):
-        return _answer(plan, _electives_text(plan))
+        return _electives(plan, text)
 
     if _TOTAL_QUESTION.search(text) and _REMAINING_QUESTION.search(text) is None:
         return _answer(plan, _total_text(plan))
@@ -430,6 +477,42 @@ def _answer_without_a_program(text: str, directory: Path) -> PlanAnswer | None:
     return _uncited(f"{codes} موجود في أكثر من خطة: {titles}. أي تخصص تبي؟")
 
 
+def answer_track_question(
+    program_id: str = IT_PROGRAMME,
+    *,
+    plans_dir_or_incoming: Path = DEFAULT_PLANS_DIR,
+) -> PlanAnswer | None:
+    """The answer that names a programme's tracks and asks which one, or None when it has none.
+
+    تقنية المعلومات publishes one plan per track, so a question that names the programme alone names no plan of
+    its own: the answer names the tracks the tables hold and asks which one. It cites no plan, because none has been
+    chosen yet. A programme with no track of its own answers None, so the caller falls back.
+    """
+    directory = Path(plans_dir_or_incoming)
+    titles: list[str] = []
+
+    for plan_id in plan_ids(directory):
+        if not plan_id.startswith(f"{program_id}-"):
+            continue
+
+        try:
+            titles.append(load_plan(plan_id, directory).title)
+        except (OSError, ValueError):
+            continue
+
+    if not titles:
+        return None
+
+    programme = titles[0].partition(" - ")[0].strip() or titles[0]
+    tracks = [title.partition(" - ")[2].strip() or title for title in titles]
+
+    return _uncited(
+        f"{programme} فيها {arabic_count(len(tracks), *TRACKS)}: "
+        + "، ".join(tracks)
+        + ". أي مسار تبي؟"
+    )
+
+
 def _answer(plan: plans.Plan, text: str) -> PlanAnswer:
     """One answer from the table, cited against the plan's own label."""
     return PlanAnswer(
@@ -452,14 +535,24 @@ def _level_total(found_level: plans.Level) -> int:
     return found_level.credits
 
 
+def _course_line(row: plans.Course) -> str:
+    """One course as the table writes it: its code, its title and its hours as a count.
+
+    The hours are spoken the way Arabic speaks them («3 ساعات», «ساعة واحدة», «ساعتان»), and the digits stay
+    Latin, so a row reads `عال 212  تراكيب البيانات  3 ساعات`.
+    """
+    label = row.code if row.code else "elective"
+
+    return f"{label}  {row.title}  {arabic_count(row.credits, *HOURS)}"
+
+
 def _level_text(plan: plans.Plan, found_level: plans.Level) -> str:
     """One level's courses, a line each, and the level's row total."""
     lines = [
         f"مستوى {found_level.level} في خطة {plan.title} — "
         f"{arabic_count(len(found_level.courses), *COURSES)}:",
-        *(row.describe() for row in found_level.courses),
-        # The level's total is the table's own cell, so it is written as the table writes it.
-        f"المجموع: {_level_total(found_level)} ساعة.",
+        *(_course_line(row) for row in found_level.courses),
+        f"المجموع: {arabic_count(_level_total(found_level), *HOURS)}.",
         authority_sentence(plan),
     ]
 
@@ -507,8 +600,33 @@ def _course_text(
     return "\n".join(lines)
 
 
+def _electives(plan: plans.Plan, text: str) -> PlanAnswer | None:
+    """The elective answer: one pool's courses when the question names it, else the pools' hours.
+
+    A question that names a group the plan does not hold answers nothing, so the caller falls through rather than
+    reading the pools as if they were the group the student asked about.
+    """
+    named = _pools_named(plan, text)
+
+    if len(named) > 1:
+        # Two groups answer the same words: picking one would answer the wrong group.
+        return None
+
+    if named:
+        return _answer(plan, _pool_text(plan, named[0]))
+
+    if _NAMES_A_POOL.search(text):
+        return None
+
+    return _answer(plan, _electives_text(plan))
+
+
 def _electives_text(plan: plans.Plan) -> str:
-    """The elective pools: each one's hours and the courses it offers."""
+    """The elective pools and their hours, one line each, and an offer to show one pool's courses.
+
+    Every course of every pool in one message is a wall of text on a phone: a plan can offer 47 of them. The
+    courses are answered when the question names the pool (`_pool_text`).
+    """
     if not plan.pools:
         return "\n".join(
             [
@@ -520,19 +638,69 @@ def _electives_text(plan: plans.Plan) -> str:
     lines = [
         f"المواد الاختيارية في خطة {plan.title} — "
         f"{arabic_count(plan.pool_credits, *HOURS)} موزعة على "
-        f"{arabic_count(len(plan.pools), *POOLS)}:"
+        f"{arabic_count(len(plan.pools), *POOLS)}:",
+        *(f"- {pool.name} — {arabic_count(pool.credits, *HOURS)}" for pool in plan.pools),
+        OFFER_A_POOL,
+        authority_sentence(plan),
     ]
 
-    for pool in plan.pools:
-        offered = "، ".join(
-            f"{row.code} {row.title}" if row.code else row.title
-            for row in pool.courses
-        )
-        lines.append(f"- {pool.name} ({arabic_count(pool.credits, *HOURS)}): {offered}.")
+    return "\n".join(lines)
 
-    lines.append(authority_sentence(plan))
+
+def _pool_text(plan: plans.Plan, pool: plans.Pool) -> str:
+    """One pool's courses, one line each, and the hours the pool fills."""
+    lines = [
+        f"مقررات مجموعة {pool.name} — {arabic_count(pool.credits, *HOURS)}:",
+        *(_course_line(row) for row in pool.courses),
+        authority_sentence(plan),
+    ]
 
     return "\n".join(lines)
+
+
+def _pool_words(text: str) -> set[str]:
+    """The words that can name a pool: no article, three letters or more."""
+    return {
+        strip_article(word)
+        for word in _words(text)
+        if len(strip_article(word)) >= MIN_POOL_WORD_CHARS and not word.isdigit()
+    }
+
+
+def _pools_named(plan: plans.Plan, text: str) -> list[plans.Pool]:
+    """The pools a question names, by the words only that pool's name carries.
+
+    «متطلبات القسم» names the plan's own pool even when the table calls it «متطلبات من داخل القسم»: the
+    words a pool shares with every other pool («متطلبات») are no evidence, so what is left is «قسم». When that
+    leaves one pool inside the department and one outside it, the inside one answers: a question that meant the
+    outside pool would say «خارج».
+    """
+    words = _pool_words(text) - _pool_words(plan.title) - _POOL_GENERIC
+    scored: list[tuple[int, plans.Pool]] = []
+
+    for pool in plan.pools:
+        name_words = _pool_words(pool.name) - _POOL_GENERIC - _pool_words(plan.title)
+        shared = name_words & words
+
+        if shared:
+            scored.append((len(shared), pool))
+
+    if not scored:
+        return []
+
+    best = max(score for score, _ in scored)
+    top = [pool for score, pool in scored if score == best]
+
+    if len(top) == 1:
+        return top
+
+    inside = [pool for pool in top if INSIDE in _pool_words(pool.name)]
+    outside = [pool for pool in top if OUTSIDE in _pool_words(pool.name)]
+
+    if len(inside) == 1 and len(outside) == 1:
+        return inside
+
+    return top
 
 
 def _total_text(plan: plans.Plan) -> str:

@@ -164,3 +164,11 @@ Yes, build it, but first create a new branch feat/plans-from-csv from an up-to-d
 ## Prompt 26
 
 Good work. I ran these offline and they fail: "وش مواد المستوى الخامس في علوم الحاسب" gives the overview, not level 5 (ordinal words); "وش متطلب مشروع التخرج 1 في هندسة البرمجيات" and "متى اقدر اسجل التدريب الميداني في نظم المعلومات" get no answer (course by name, training hours gate); "كم ساعة تخصص هندسة الحاسب" gets nothing (answer 160 and its split from plans-meta); "وش المواد الاختيارية في علوم الحاسب" ignores elective-pools.csv; "وش متطلب هاب 496" with no program gets nothing (answer from every plan holding it, or ask which). Fix each, add each as a test, write natural Saudi-dialect Arabic with correct number agreement (not "6 مستوى", "3 ساعة"), and shorten the source note to one line. Commit locally on the same branch, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 27
+
+1) Yes, collapse electives to groups + hours and list one group when asked. 2) Keep Latin digits, and write ساعات not CH. Also: accept names without ال (هندسة برمجيات), and تقنية المعلومات with no track asks which track. Commit that, then on a new branch feat/academic-calendar from this one build the calendar: a script reads https://dar.ksu.edu.sa/ar/current into data/processed/calendar.json (label, start, end, Gregorian + Hijri, fetched_at) and refreshes when the page changes; a calendar route in intent.py; dates answered in code from today in Asia/Riyadh (next holiday, days left, when finals start), no model call; the fixed fallback for what the table lacks (e.g. add/drop deadlines). Test each, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 28
+
+When this step is done, delegate every next coding step (the calendar and after) to the Developer sub-agent, not ai-ml-engineer, and run the tests yourself after each step. Append this prompt to docs/prompts/prompts-log.md.

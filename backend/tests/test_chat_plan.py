@@ -147,6 +147,35 @@ def test_a_course_code_several_plans_hold_asks_which_programme(tmp_path, monkeyp
     assert fake.calls == []
 
 
+def test_the_it_programme_with_no_track_answers_with_its_tracks(tmp_path, monkeypatch):
+    """The plans exist; the student only left out which track, so the answer asks."""
+    incoming = write_plans(
+        tmp_path / "incoming",
+        meta=[
+            "it-cyber,تقنية المعلومات - مسار الأمن السيبراني,sad,مبادرة صاد,1445,127,cyber",
+            "it-network-iot,تقنية المعلومات - مسار الشبكات وهندسة إنترنت الأشياء,sad,مبادرة صاد,1445,127,network-iot",
+            "it-dsai,تقنية المعلومات - مسار علم البيانات والذكاء الاصطناعي,sad,مبادرة صاد,1445,127,dsai",
+        ],
+        plans_rows={
+            "it-cyber": ["3,تم 210,المبادئ الأساسية لتقنية المعلومات,3,,required"],
+            "it-network-iot": ["3,تم 210,المبادئ الأساسية لتقنية المعلومات,3,,required"],
+            "it-dsai": ["3,تم 210,المبادئ الأساسية لتقنية المعلومات,3,,required"],
+        },
+    )
+    client, fake = api_for(incoming, tmp_path, monkeypatch)
+
+    response = client.post("/chat", json={"message": "وش خطة تقنية المعلومات"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["basis"] == "plan"
+    assert "أي مسار" in body["answer"]
+    assert "الأمن السيبراني" in body["answer"]
+    # No track is chosen, so no single plan is cited and no model is called.
+    assert body["citations"] == []
+    assert fake.calls == []
+
+
 def test_a_question_naming_no_programme_still_gets_a_regulation_answer(api):
     """No programme named is no plan route: the question keeps the behaviour it had."""
     client, fake = api

@@ -160,6 +160,12 @@ the regex in `backend/app/intent.py` only — a question that names no programme
 the behaviour it had, because guessing the programme would answer from a plan the student
 never named.
 
+Two plan answers cite no plan, and their `citations` is `[]`: one that names several
+plans holding the course it was asked about and asks which programme, and one for
+`تقنية المعلومات` with no track, which asks which of the programme's tracks. `basis` is
+still `"plan"` in both, so the website says the answer comes from a study plan
+without claiming one of them.
+
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a
   key the token did not name is `unknown_tool`.

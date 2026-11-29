@@ -291,14 +291,18 @@ def test_the_pools_are_kept_on_the_plan_with_their_courses(incoming):
     assert plan.pool_credits == 13
 
 
-def test_the_electives_answer_lists_each_pools_hours_and_courses(incoming):
+def test_the_electives_answer_lists_each_pools_hours_and_offers_one(incoming):
+    """One line per pool: every course of every pool in one message is a wall of text."""
     result = answer("وش المواد الاختيارية في هندسة البرمجيات", "swe", incoming)
 
     assert result is not None
-    assert "13" in result.text
+    assert "13 ساعة" in result.text
     assert "متطلبات الجامعة" in result.text
-    assert "سلم 100" in result.text
-    assert "عال 215" in result.text
+    assert "متطلبات القسم" in result.text
+    # No course is listed until one pool is named.
+    assert "سلم 100" not in result.text
+    assert "عال 215" not in result.text
+    assert "تبي أشوف مقررات مجموعة معينة؟" in result.text
 
 
 def test_a_plan_with_no_pools_says_so(tmp_path):

@@ -79,10 +79,10 @@ def test_a_level_listing_answers_with_every_course_and_the_row_total(incoming):
     assert result is not None
     for code in ("عال 113", "هاب 380"):
         assert code in result.text, f"level 4's {code} is missing"
-    # One line per course, in the table's own shape: code, title, credit hours.
-    assert "عال 113  برمجة حاسبات (2)  4 CH" in result.text
+    # One line per course: code, title, and its hours as a count.
+    assert "عال 113  برمجة حاسبات (2)  4 ساعات" in result.text
     # Level 4's rows carry 4 + 3 hours, and the total is the row total.
-    assert "المجموع: 7 ساعة" in result.text
+    assert "المجموع: 7 ساعات" in result.text
     assert result.citation_url == ""
 
 

@@ -65,9 +65,35 @@ def test_a_question_that_names_no_programme_is_not_a_plan_route(question):
     assert intent.detect_plan_route(question) is None
 
 
-def test_the_it_programme_alone_does_not_choose_between_its_three_plans():
-    """تقنية المعلومات publishes one plan per track: without a track there is no route."""
-    assert intent.detect_plan_route("وش مواد مستوى ٦ في تقنية المعلومات") is None
+def test_the_it_programme_alone_takes_the_route_that_asks_which_track():
+    """تقنية المعلومات publishes one plan per track, so the question asks which track."""
+    assert intent.detect_plan_route("وش مواد مستوى ٦ في تقنية المعلومات") == "plan:it"
+    assert intent.TRACK_ROUTE == "plan:it"
+
+
+def test_a_route_that_needs_a_track_is_named_apart_from_a_plan_route():
+    assert intent.needs_a_track(intent.TRACK_ROUTE)
+    assert not intent.needs_a_track("plan:cs")
+    assert not intent.needs_a_track("regulation")
+
+
+# The same five names written without the article ال: a student typing in a hurry drops it.
+SHORT_NAMES = (
+    ("وش مستوى ٤ في هندسة برمجيات", "swe"),
+    ("وش مواد مستوى ٣ في هندسة حاسب", "ce"),
+    ("وش مقررات مستوى ٥ في علوم حاسب", "cs"),
+    ("وش متطلبات نظم معلومات", "is"),
+    ("وش مواد مستوى ٦ في تقنية معلومات مسار الأمن السيبراني", "it-cyber"),
+)
+
+
+@pytest.mark.parametrize(("question", "program"), SHORT_NAMES)
+def test_a_programme_name_without_the_article_routes_the_same(question, program):
+    assert intent.detect_plan_route(question) == f"plan:{program}"
+
+
+def test_a_track_name_without_the_article_routes_the_same_too():
+    assert intent.detect_plan_route("وش مواد مسار الشبكات") == "plan:it-network-iot"
 
 
 def test_the_vocabulary_is_one_tuple_of_names_and_plan_ids():
