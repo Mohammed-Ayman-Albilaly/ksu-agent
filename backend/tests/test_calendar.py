@@ -280,6 +280,24 @@ def test_a_question_about_the_second_term_names_the_second_terms_start(tmp_path)
     assert "10 يناير 2027" in result.text
 
 
+def test_a_question_about_when_a_term_starts_names_its_first_row(tmp_path):
+    """«الفصل الثاني» is «الفصل الدراسي الثاني»: a term is a فصل plus الثاني."""
+    result = ask("متى يبدأ الفصل الثاني؟", write_calendar(tmp_path))
+
+    assert result is not None
+    assert "«بداية الدراسة للفصل الدراسي الثاني»" in result.text
+    assert "10 يناير 2027" in result.text
+
+
+def test_a_question_about_when_a_term_ends_names_its_last_row(tmp_path):
+    """«ينتهي الفصل الأول» is that term's last dated row: the break after it."""
+    result = ask("متى ينتهي الفصل الأول", write_calendar(tmp_path))
+
+    assert result is not None
+    assert "«بداية إجازة منتصف العام الدراسي»" in result.text
+    assert "27 ديسمبر 2026" in result.text
+
+
 # The three ways a student says «the next academic year»: none of them means the
 # next term of the current one, and the table carries that year's own first day.
 NEXT_YEAR_QUESTIONS = (

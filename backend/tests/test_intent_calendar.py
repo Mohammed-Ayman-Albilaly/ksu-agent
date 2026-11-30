@@ -25,6 +25,10 @@ CALENDAR_QUESTIONS = (
     "when does the holiday start?",
     # A term is a فصل and a ترم, so the second term's start is a date question.
     "متى يبدا الترم الثاني",
+    # A term is a فصل plus الأول or الثاني or الصيفي: the table's «الفصل الدراسي»
+    # is not the only way a student names one.
+    "متى يبدأ الفصل الثاني؟",
+    "متى ينتهي الفصل الأول",
     # The next academic year is a date question of its own.
     "متى تبدأ الدراسة السنة الجاية",
     "متى تبدأ الدراسة السنة القادمة",
@@ -54,6 +58,10 @@ NOT_CALENDAR = (
     "كيف يتم حساب المعدل؟",
     "ما نسبة الحضور المطلوبة؟",
     "متى معدلي التراكمي؟",
+    # A فصل with no term word after it names no term, so it takes no date route.
+    "متى يتم فصل الطالب من الجامعة؟",
+    # «الدراسة» alone is a rule's word, not a date: this is a deferral question.
+    "متى أقدر أؤجل الدراسة؟",
 )
 
 

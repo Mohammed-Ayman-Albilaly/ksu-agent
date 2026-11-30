@@ -192,3 +192,7 @@ Two misses I found live: "شكرا لك" and "وش رايك بالهلال؟" ge
 ## Prompt 33
 
 On branch feat/streaming there is uncommitted SSE streaming work with 3 failing tests: backend test_chat_stream.py::test_a_stopped_answer_stops_reading_the_model, frontend chatStream.test.ts (escape decoding: decode a whole escape, wait for half of one) and ChatScreen.stream.test.tsx (final body and citations replace the streamed text). Use the Developer sub-agent (not ai-ml-engineer) to fix them, and also change the reply wording 'تبي أسأل' to 'تبي تسأل'. Run the full backend and frontend suites, then commit locally on feat/streaming; do not push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 34
+
+Two calendar routing bugs I found live (same in /chat and /chat/stream): (1) "متى يبدأ الفصل الثاني؟" and "متى ينتهي الفصل الأول" miss the calendar: accept الفصل + الأول/الثاني/الصيفي as a term, but "متى يتم فصل الطالب من الجامعة؟" must stay regulation. (2) "متى أقدر أؤجل الدراسة؟" is a deferral rule but gets the term-2 start date: متى + الدراسة alone must not route to the calendar unless the question asks when study starts or ends (تبدأ/بداية/تنتهي/نهاية). Add each sentence as a test, Developer sub-agent, full backend suite, commit locally on feat/streaming, no push. Append this prompt to docs/prompts/prompts-log.md.

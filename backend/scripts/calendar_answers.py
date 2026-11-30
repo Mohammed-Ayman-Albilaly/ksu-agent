@@ -32,6 +32,8 @@ These shapes are recognised, in this order:
   names them, its date in both calendars, and the days left;
 * a date the table does not carry — «متى آخر موعد للحذف والإضافة» — the fixed sentence
   `NOT_IN_TABLE`, which points at عمادة القبول والتسجيل. It is never a guess;
+* a term by its own name — «متى يبدأ الفصل الثاني», «متى ينتهي الفصل الأول» — the
+  term's first dated row, or its last one when the question asks when it ends;
 * an event the question names — «متى إجازة عيد الفطر», «متى يبدأ الترم الثاني» — that
   event, its date and the days left; a row that has passed says how long ago it was,
   because the table does carry it;
@@ -226,14 +228,31 @@ _DATE_ASKING = re.compile(
     r"متي|اقرب|كم\s*(?:باقي|بقي|يوم)|when|how\s+many\s+days|\bnext\b"
 )
 
-# What such a question names: a break, a term, the study period, the final exams or an
-# occasion. One of these beside a date word is a date question.
+# What such a question names: a break, the final exams or an occasion. One of these
+# beside a date word is a date question. A term and the study period are topics of
+# their own below, because neither word is a date on its own.
 _CALENDAR_TOPIC = re.compile(
     r"(?:ال)?اجاز[هة]|(?:ال)?عطل[هة]|holiday|break"
-    r"|(?:ال)?دراس[هة]"
     r"|(?:ال)?اختبارات"
-    r"|(?:ال)?فصل\s*(?:ال)?دراسي|(?:ال)?ترم"
     r"|عيد|صيف|صيفي|semester|term"
+)
+
+# What a question names when it names a term: the table's «الفصل الدراسي الثاني»,
+# a student's «الفصل الثاني» and «الترم الأول», and the summer term as «الفصل
+# الصيفي». A «فصل» with no term word after it («متى يتم فصل الطالب من الجامعة؟»)
+# names no term and takes no date route.
+_TERM_TOPIC = re.compile(
+    r"(?:ال)?فصل\s*(?:ال)?دراسي"
+    r"|(?:ال)?فصل\s+(?:ال)?(?:اول|ثاني|صيفي|صيف)"
+    r"|(?:ال)?ترم"
+)
+
+# The study period is a date only when the question asks when it starts or ends:
+# «متى تبدأ الدراسة» and «متى نهاية الدراسة» are dates, and «متى أقدر أؤجل
+# الدراسة؟» is a deferral rule, which is why «الدراسة» is not a date word on its own.
+_STUDY_TOPIC = re.compile(r"(?:ال)?دراس[هة]")
+_STUDY_WHEN = re.compile(
+    r"يبدا|تبدا|يبتدي|تبتدي|بداي[هة]|ينتهي|تنتهي|نهاي[هة]"
 )
 
 # What a question says when it asks about the next academic year: «السنة الجاية»,
@@ -273,6 +292,14 @@ _BREAKS = re.compile(
 _NOT_IN_TABLE = re.compile(
     r"(?:ال)?حذف|(?:ال)?اضاف[هة]|اخر\s*موعد|last\s*day"
 )
+
+# The three terms the table names, as a question names them: «الفصل الدراسي
+# الأول» is «الفصل الأول» and «الترم الأول», and «الصيفي» is «الصيف».
+_TERM_KEYS = frozenset({"اول", "ثاني", "صيفي"})
+
+# What a term question asks for: «متى يبدأ الفصل الثاني» is the term's first row,
+# and «متى ينتهي الفصل الأول» is its last one.
+_TERM_ENDS = re.compile(r"ينتهي|تنتهي|نهاي[هة]|يخلص|تخلص")
 
 # Everything that is not a letter or a digit: a label's parentheses and commas carry no
 # meaning, so they are dropped before two labels are compared.
@@ -350,16 +377,22 @@ def is_calendar_question(message: str) -> bool:
 
     A date word with no calendar word is no date question — «متى» alone is the plan and the
     regulation questions' word too — and a calendar word with no date word is a question about
-    a rule, such as «ما مدة إجازة الوضع», rather than about a date.
+    a rule, such as «ما مدة إجازة الوضع», rather than about a date. A bare
+    «الدراسة» is a rule's word too: it is a date only beside a word that asks when it
+    starts or ends.
     """
     text = normalise(message)
 
     if _CALENDAR_QUESTION.search(text) is not None:
         return True
 
-    return (
-        _DATE_ASKING.search(text) is not None
-        and _CALENDAR_TOPIC.search(text) is not None
+    return _DATE_ASKING.search(text) is not None and (
+        _CALENDAR_TOPIC.search(text) is not None
+        or _TERM_TOPIC.search(text) is not None
+        or (
+            _STUDY_TOPIC.search(text) is not None
+            and _STUDY_WHEN.search(text) is not None
+        )
     )
 
 
@@ -580,6 +613,39 @@ def named_event(
         return min(upcoming, key=lambda event: event.start)
 
     return max(candidates, key=lambda event: event.start)
+
+
+def term_key(text: str) -> str | None:
+    """The term a text names, or None when it names none.
+
+    «الفصل الدراسي الأول», «الفصل الأول» and «الترم الأول» are one term, and
+    «الصيفي» is the summer term. A term's row in the table carries its term, so the
+    rows of the term are the rows whose own term names it.
+    """
+    return next((key for key in _keys(text) if key in _TERM_KEYS), None)
+
+
+def term_event(table: Calendar, text: str) -> CalendarEvent | None:
+    """The row a term question asks for: the term's first row or its last one.
+
+    «متى يبدأ الفصل الثاني» is when the term's study begins, and «متى ينتهي
+    الفصل الأول» is its last dated row, which is the break that follows it. A
+    question that names no term is None, and so is a table with no row of it.
+    """
+    key = term_key(text)
+
+    if key is None:
+        return None
+
+    rows = [event for event in table.events if term_key(event.term) == key]
+
+    if not rows:
+        return None
+
+    if _TERM_ENDS.search(normalise(text)) is not None:
+        return max(rows, key=lambda event: event.start)
+
+    return min(rows, key=lambda event: event.start)
 
 
 def days_left(
@@ -815,6 +881,11 @@ def answer_calendar_question(
 
     if _NOT_IN_TABLE.search(text):
         return _fallback(table)
+
+    term = term_event(table, text)
+
+    if term is not None:
+        return _answer(table, _event_text(term, day))
 
     found = named_event(table, text, today=day)
 
