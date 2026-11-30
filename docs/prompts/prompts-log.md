@@ -188,3 +188,7 @@ Add tzdata to requirements.txt. I tested offline and these fail: "متى يبد�
 ## Prompt 32
 
 Two misses I found live: "شكرا لك" and "وش رايك بالهلال؟" get the regulation fallback; thanks needs a short dialect reply, and out-of-scope must say what the assistant covers instead of sending them to the registration deanship. Fix and test. Then on a new branch feat/streaming from this one: stream the regulation answer token by token over SSE (plan, calendar, small talk and templates can arrive whole), the frontend renders text as it arrives, the stop button aborts the stream, citations come in a final event. Developer sub-agent, run the full backend and frontend suites, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 33
+
+On branch feat/streaming there is uncommitted SSE streaming work with 3 failing tests: backend test_chat_stream.py::test_a_stopped_answer_stops_reading_the_model, frontend chatStream.test.ts (escape decoding: decode a whole escape, wait for half of one) and ChatScreen.stream.test.tsx (final body and citations replace the streamed text). Use the Developer sub-agent (not ai-ml-engineer) to fix them, and also change the reply wording 'تبي أسأل' to 'تبي تسأل'. Run the full backend and frontend suites, then commit locally on feat/streaming; do not push. Append this prompt to docs/prompts/prompts-log.md.

@@ -15,7 +15,9 @@ function safeHref(url: string): string | null {
     const parsed = new URL(url);
 
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.href;
+      // The url as the citation gives it: `parsed.href` normalizes "https://example" to
+      // "https://example/", which is not the link the source named.
+      return url;
     }
 
     return null;

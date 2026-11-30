@@ -41,7 +41,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
@@ -262,6 +262,20 @@ class ModelAnswer:
 
     supported: bool
     answer: str
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """One question's retrieved articles and the prompt built from them.
+
+    It is what `/chat` sends the model in one call and what `/chat/stream` streams from, so the
+    request is the same one either way and only the reading of the reply differs.
+    """
+
+    question: str
+    results: tuple[SearchResult, ...]
+    # None when nothing citable was retrieved: the answer is the fixed fallback then.
+    messages: list[dict] | None
 
 
 def load_config(config_path: Path = DEFAULT_CONFIG) -> ChatConfig:
@@ -609,6 +623,41 @@ def select_citations(
     return chosen or citations
 
 
+def answer_from_reply(
+    content: str | None,
+    results: Sequence[SearchResult],
+    *,
+    usage: object | None = None,
+    config: ChatConfig | None = None,
+) -> Answer:
+    """The validated answer for a model's raw reply, streamed or not.
+
+    `/chat` and `/chat/stream` both end here, so a streamed answer is parsed and cited
+    exactly as a non-streamed one: a reply that cannot be parsed, or that says the articles do
+    not support an answer, is the fixed fallback with no citation, and the citations are the
+    retrieved articles the answer names — never an article the prompt did not carry.
+
+    The number guard (``numbers_not_allowed``) runs where ``/chat`` runs it, in
+    ``_facts_answer``: it needs the computed facts a regulation question does not have, so it
+    cannot be applied here without answering a question the two paths differently.
+    """
+    parsed = parse_model_answer(content)
+
+    if parsed is None or not parsed.supported or not parsed.answer:
+        LOGGER.warning("the model returned no supported answer; using the fallback")
+        return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
+
+    citations = select_citations(parsed.answer, results)
+    cost = estimate_cost(usage, config) if config is not None else None
+    LOGGER.info(
+        "answered %d chars from %d retrieved article(s)%s",
+        len(parsed.answer),
+        len(citations),
+        f"; estimated cost ${cost:.6f}" if cost is not None else "",
+    )
+    return Answer(answer=parsed.answer, citations=citations, cost_usd=cost)
+
+
 def usage_counts(response) -> object | None:
     """One call's token usage in the shape ``estimate_cost`` reads.
 
@@ -656,6 +705,77 @@ def ask_model(
     # A reply with no text is not repaired here: parse_model_answer rejects it and the
     # caller falls back, which is what the SDK path did when content was None.
     return getattr(response, "content", None), usage_counts(response)
+
+
+def _chunk_text(chunk) -> str:
+    """The text of one streamed piece: its content as a string or as text blocks."""
+    content = getattr(chunk, "content", None)
+
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, Mapping) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return "".join(parts)
+
+    return ""
+
+
+def stream_model(
+    config: ChatConfig,
+    client,
+    messages: list[dict],
+    should_stop: Callable[[], bool] | None = None,
+) -> Iterator[str]:
+    """The chat model's reply as it arrives: its raw text pieces, in order.
+
+    The request is the one ``ask_model`` builds, so the wire request is unchanged and the
+    JSON mode still travels in ``extra_body``: LangChain's structured-output path would raise
+    on a reply cut off at the output limit instead of returning the text the fallback needs. The
+    caller accumulates the pieces and validates the whole reply with
+    ``answer_from_reply``, so a streamed answer is cited exactly as a non-streamed one.
+
+    ``should_stop`` is asked before each piece is read: a client that disconnected sets it, and
+    reading stops there, so a stopped answer costs no more tokens. A call that fails is
+    ``ModelUnavailable``, naming the model and the error type only.
+    """
+    stream = None
+    try:
+        stream = client.stream(
+            messages,
+            model=config.model,
+            temperature=config.temperature,
+            max_tokens=config.max_output_tokens,
+            **gateway.chat_request(config, truncated_reply_ok=True),
+        )
+        # The stream is pulled one piece at a time, so the stop is asked before the read: a
+        # plain for loop would read one piece past the stop.
+        iterator = iter(stream)
+        while True:
+            if should_stop is not None and should_stop():
+                break
+            try:
+                chunk = next(iterator)
+            except StopIteration:
+                break
+            text = _chunk_text(chunk)
+            if text:
+                yield text
+    except Exception as exc:  # network, timeout, rate limit, provider error
+        raise ModelUnavailable(
+            f"the chat model {config.model} failed: {type(exc).__name__}"
+        ) from exc
+    finally:
+        # Closing the model's own stream tells the provider to stop, so the pieces already
+        # read are the last ones this answer pays for.
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
 
 
 def estimate_cost(usage, config: ChatConfig) -> float | None:
@@ -1230,6 +1350,40 @@ def _facts_answer(
     )
 
 
+def build_answer_prompt(
+    question: str,
+    *,
+    retriever: Retriever,
+    k: int = DEFAULT_K,
+    student_data: Mapping[str, Any] | None = None,
+    facts: Mapping[str, Any] | None = None,
+    extra_queries: Sequence[str] = (),
+    needs_regulation: bool = True,
+    history: Sequence[dict] | None = None,
+) -> Prompt:
+    """The articles retrieved for one question, and the prompt built from them.
+
+    `/chat` and `/chat/stream` both start here, so the request they send the model is the
+    same one: the stream adds nothing to the wire and takes nothing out of the guards. A
+    question with nothing citable returns a prompt whose ``messages`` is None, and the caller
+    answers the fixed fallback without calling the model at all.
+    """
+    question = (question or "").strip()
+    if not question:
+        raise ValueError("question is empty")
+    if len(question) > MAX_QUESTION_CHARS:
+        raise ValueError(
+            f"question is {len(question)} characters; the limit is "
+            f"{MAX_QUESTION_CHARS}"
+        )
+
+    results = retrieve_articles(question, retriever, k, extra_queries)
+    messages = build_messages(
+        question, results, student_data, facts, needs_regulation, history
+    )
+    return Prompt(question=question, results=tuple(results), messages=messages)
+
+
 def answer_question(
     question: str,
     *,
@@ -1260,32 +1414,30 @@ def answer_question(
     model call that fails raises ModelUnavailable instead: "the service is down" and
     "the regulation does not say" are different answers.
     """
-    question = (question or "").strip()
-    if not question:
-        raise ValueError("question is empty")
-    if len(question) > MAX_QUESTION_CHARS:
-        raise ValueError(
-            f"question is {len(question)} characters; the limit is "
-            f"{MAX_QUESTION_CHARS}"
-        )
-
-    results = retrieve_articles(question, retriever, k, extra_queries)
-    messages = build_messages(
-        question, results, student_data, facts, needs_regulation, history
+    prompt = build_answer_prompt(
+        question,
+        retriever=retriever,
+        k=k,
+        student_data=student_data,
+        facts=facts,
+        extra_queries=extra_queries,
+        needs_regulation=needs_regulation,
+        history=history,
     )
-    if messages is None:
+
+    if prompt.messages is None:
         LOGGER.info("nothing citable retrieved; returning the fallback answer")
         return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
-    content, usage = ask_model(config, client, messages)
-    parsed = parse_model_answer(content)
+
+    content, usage = ask_model(config, client, prompt.messages)
 
     if facts is not None:
         return _facts_answer(
-            question,
-            results,
-            parsed,
+            prompt.question,
+            prompt.results,
+            parse_model_answer(content),
             estimate_cost(usage, config),
-            messages=messages,
+            messages=prompt.messages,
             client=client,
             config=config,
             facts=facts,
@@ -1294,19 +1446,9 @@ def answer_question(
             source=source,
         )
 
-    if parsed is None or not parsed.supported or not parsed.answer:
-        LOGGER.warning("the model returned no supported answer; using the fallback")
-        return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
-
-    citations = select_citations(parsed.answer, results)
-    cost = estimate_cost(usage, config)
-    LOGGER.info(
-        "answered %d chars from %d retrieved article(s)%s",
-        len(parsed.answer),
-        len(citations),
-        f"; estimated cost ${cost:.6f}" if cost is not None else "",
+    return answer_from_reply(
+        content, prompt.results, usage=usage, config=config
     )
-    return Answer(answer=parsed.answer, citations=citations, cost_usd=cost)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -107,6 +107,25 @@ A 503 answers a failure of the answer service itself: a missing index, a missing
 or a model call that fails. Only the exception's type is logged, never its message, so a
 question or a value in it cannot reach a log line.
 
+### POST /chat/stream — the same answer, streamed
+
+The same request body, the same sign-in and the same 422 codes as `/chat`, answered as
+`text/event-stream`. `/chat` is unchanged and stays the non-streaming path, so an existing client
+keeps working; the `final` event carries exactly the body `/chat` returns.
+
+Only the regulation answer is streamed. Every other route — a tool or reasoning request, a plan, a
+calendar and a small-talk answer — is answered with no model call, so it arrives as one `delta` and
+then the `final` body, and a client reads every route the same way.
+
+| Event | Body | When |
+| :--- | :--- | :--- |
+| `delta` | `{"text": "<piece>"}` | Repeated as the answer arrives. The text is the model's raw reply, which the client buffers until its `"answer"` field begins and renders from there. A plan, a calendar and a small-talk answer arrives as one `delta` holding the whole answer; a tool or reasoning reply carries no text and sends none. |
+| `final` | `{"type": "answer", "answer": "...", "citations": [ { "title": "...", "article": "...", "url": "..." } ], "basis": "..." }` | Exactly once, last. The body `/chat` returns: the whole reply parsed, guarded and cited as `/chat` parses, guards and cites it, or the fixed fallback when it cannot be parsed. A `tool` or a `reason` reply is the final body and nothing else. |
+| `error` | `{"detail": "<code>"}` | Instead of a `final`, when the model or the index fails. The code is the one `/chat` answers with, so a 503 is `{"detail": "unavailable"}`. The text that arrived is not sent as an answer, because the citation contract was never checked. |
+
+A `delta` never carries a citation: the citations arrive with the `final` body. A client that
+disconnects stops the model call, so a stopped answer costs no more tokens.
+
 ### POST /chat/with-data — reasoning questions only
 
 Used only when a question needs reasoning over the student's own values, for example

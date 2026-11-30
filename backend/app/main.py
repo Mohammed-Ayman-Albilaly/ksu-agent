@@ -22,17 +22,21 @@ all (backend/scripts/smalltalk.py), and the reply says so with `basis: "smalltal
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import threading
 import time
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, AsyncIterator, Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 import answer
@@ -71,8 +75,17 @@ app.include_router(auth_router)
 # with the fields the contract lists. A body over this is refused before it is parsed.
 MAX_WITH_DATA_BYTES = 20 * 1024
 
-# The two endpoints whose validation failures answer with a short code.
-ANSWER_PATHS = ("/chat", "/chat/with-data")
+# The endpoints whose validation failures answer with a short code.
+ANSWER_PATHS = ("/chat", "/chat/stream", "/chat/with-data")
+
+# What a failure of the answer service says: `/chat` answers 503 with this sentence, and
+# `/chat/stream` says the same thing as the short code `unavailable` in an error event.
+UNAVAILABLE_DETAIL = "the answer service is unavailable; please try again"
+STREAM_UNAVAILABLE = "unavailable"
+
+# A streamed answer is one event per frame, so nothing between the process and the browser may
+# hold it back, and the browser must read it as it arrives rather than after the last event.
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
 @app.middleware("http")
@@ -305,6 +318,21 @@ def get_reasoning() -> facts.ReasoningConfig:
     return facts.load_config()
 
 
+@dataclass(frozen=True)
+class _RegulationQuestion:
+    """A question only the regulation answer can answer, and what that answer needs.
+
+    Every other route is answered from fixed text or a table with no model call, so this is the
+    one place a model is asked: `/chat` asks it once, and `/chat/stream` streams it. Both read
+    the prompt from `answer.build_answer_prompt`, so the wire request is the same one.
+    """
+
+    question: str
+    config: answer.ChatConfig
+    client: Any
+    history: list[dict]
+
+
 @app.post(
     "/chat",
     response_model=ChatResponse | ToolResponse | ReasonResponse,
@@ -320,6 +348,25 @@ def chat(
     Only for a signed-in student: require_user answers 401 before this runs. The student is
     taken here rather than through `dependencies`, because a reasoning reply carries a token
     that names the student it was issued for.
+    """
+    outcome = _route(request, user)
+
+    if isinstance(outcome, _RegulationQuestion):
+        return _regulation_answer(outcome)
+
+    return outcome
+
+
+def _route(
+    request: ChatRequest, user: User
+) -> ChatResponse | ToolResponse | ReasonResponse | _RegulationQuestion:
+    """The reply this question is given, or the question the regulation answers.
+
+    Everything that needs no model call is answered here — a greeting, a thanks and an
+    out-of-scope question from fixed text, a tool or reasoning request from the route the regex
+    or the classifier names, a plan question from the plan table and a date question from the
+    calendar table — so `/chat` and `/chat/stream` decide a question exactly once, in one place,
+    and the stream never needs a second path.
     """
     # A greeting, a thanks and a question this assistant does not cover are answered with fixed
     # text and no retrieval at all (app/intent.py's `detect_smalltalk_route`): no index is loaded, no
@@ -416,28 +463,48 @@ def chat(
             return _personal_response(
                 personal, route=route, user_id=user.id, message=request.message
             )
+    except Exception as exc:
+        LOGGER.error("chat failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503, detail=UNAVAILABLE_DETAIL
+        ) from None
 
+    return _RegulationQuestion(
+        question=question,
+        config=config,
+        client=client,
+        # The earlier turns are the website's, not the server's: they go into this question's
+        # prompt and are kept nowhere. Only their number is ever logged.
+        history=[turn.model_dump() for turn in request.history],
+    )
+
+
+def _regulation_answer(regulation: _RegulationQuestion) -> ChatResponse:
+    """The regulation's answer, asked once, as `/chat` has always asked it.
+
+    Only the exception's type is logged, because an error's message can carry the question and
+    uvicorn logs a chained traceback with it.
+    """
+    try:
         result = answer.answer_question(
-            question,
+            regulation.question,
             retriever=get_retriever(),
-            client=client,
-            config=config,
+            client=regulation.client,
+            config=regulation.config,
             source=get_source(),
-            # The earlier turns are the website's, not the server's: they go into this
-            # question's prompt and are kept nowhere. Only their number is ever logged.
-            history=[turn.model_dump() for turn in request.history],
+            history=regulation.history,
         )
     except Exception as exc:
         LOGGER.error("chat failed: %s", type(exc).__name__)
         raise HTTPException(
-            status_code=503,
-            detail="the answer service is unavailable; please try again",
+            status_code=503, detail=UNAVAILABLE_DETAIL
         ) from None
+
     LOGGER.info(
         "answered a %d-character question with %d citation(s) and %d earlier turn(s)",
-        len(question),
+        len(regulation.question),
         len(result.citations),
-        len(request.history),
+        len(regulation.history),
     )
     return _answer_response(result)
 
@@ -608,6 +675,193 @@ def _answer_response(
             for citation in result.citations
         ],
     )
+
+
+@app.post("/chat/stream")
+def chat_stream(
+    request: ChatRequest,
+    http_request: Request,
+    user: User = Depends(require_user),
+) -> StreamingResponse:
+    """Answer one question as `/chat` does, streaming the regulation answer.
+
+    The body, the sign-in and the validation codes are `/chat`'s own: the same `ChatRequest`,
+    `require_user` and `_validation_code`. The difference is how the answer arrives. A question
+    no model answers (a greeting, a tool request, a reasoning request, a plan or a date question)
+    arrives as one `delta` with its text, or with none when it has no text, and then the `final`
+    body — so the client reads every route the same way.
+
+    The regulation's answer is streamed from the model as it arrives: each piece is a `delta`
+    carrying the model's own raw text, which the client buffers until the answer field of the JSON
+    reply begins. When the stream ends the whole reply is parsed and cited exactly as `/chat`
+    parses and cites it, and that body is the one `final` event. A failure is one `error` event
+    with the short code `/chat` answers with, and no `final` at all: the accumulated text is not
+    an answer, because the citation contract was never checked.
+
+    Only for a signed-in student: require_user answers 401 before this runs.
+    """
+    try:
+        outcome = _route(request, user)
+    except HTTPException as exc:
+        # Nothing has been sent yet, so a failure that came before the first piece is still
+        # the one event a client reads, and it is the code `/chat` answers with.
+        return StreamingResponse(
+            _error_events(exc),
+            media_type="text/event-stream",
+            headers=STREAM_HEADERS,
+        )
+
+    if isinstance(outcome, _RegulationQuestion):
+        return StreamingResponse(
+            _regulation_events(outcome, http_request),
+            media_type="text/event-stream",
+            headers=STREAM_HEADERS,
+        )
+
+    return StreamingResponse(
+        _reply_events(outcome),
+        media_type="text/event-stream",
+        headers=STREAM_HEADERS,
+    )
+
+
+def _event(name: str, payload: dict[str, Any]) -> str:
+    """One server-sent event: its name, its JSON body, and the blank line that ends it."""
+    return f"event: {name}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+async def _error_events(exc: HTTPException) -> AsyncIterator[str]:
+    """A failure as the one event a client reads: its short code and no final body."""
+    yield _event("error", {"detail": _error_code(exc)})
+
+
+def _error_code(exc: HTTPException) -> str:
+    """The short code a failure is streamed as: `/chat`'s 503 is `unavailable`."""
+    if exc.status_code == 503:
+        return STREAM_UNAVAILABLE
+
+    return str(exc.detail)
+
+
+async def _reply_events(
+    reply: ChatResponse | ToolResponse | ReasonResponse,
+) -> AsyncIterator[str]:
+    """A reply no model is behind: one delta with its text, then the final body.
+
+    A plan, a calendar and a small-talk answer has text, so it arrives as one delta and the
+    client renders it at once; a tool or a reasoning reply has no text of its own, so only the
+    final body travels. The client reads both with the same two handlers.
+    """
+    text = getattr(reply, "answer", "")
+
+    if text:
+        yield _event("delta", {"text": text})
+
+    yield _event("final", reply.model_dump())
+
+
+async def _regulation_events(
+    regulation: _RegulationQuestion, http_request: Request
+) -> AsyncIterator[str]:
+    """The regulation's answer, streamed from the model piece by piece.
+
+    The prompt is built and the model is read in a worker thread, because both block, and the
+    pieces travel to this loop through a queue: the first piece leaves as soon as it arrives.
+    When the stream ends the accumulated text is parsed and cited exactly as `/chat` does it, and
+    that body is the `final` event; a failure is one `error` event and no `final`.
+
+    A client that disconnects sets `stop`: the worker reads no further piece, so a stopped answer
+    costs no more tokens, and nothing more is sent.
+    """
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
+    stop = threading.Event()
+
+    def put(item: tuple[str, dict[str, Any]] | None) -> None:
+        """Hand one item to the loop, unless the client is already gone."""
+        try:
+            loop.call_soon_threadsafe(queue.put_nowait, item)
+        except RuntimeError:  # the loop is closed: the client is gone
+            pass
+
+    def produce() -> None:
+        """Read the model and hand each piece over; the thread never raises."""
+        try:
+            prompt = answer.build_answer_prompt(
+                regulation.question,
+                retriever=get_retriever(),
+                history=regulation.history,
+            )
+
+            if prompt.messages is None:
+                # Nothing citable was retrieved, so the fixed fallback is the whole answer
+                # and the model is never called: the same body `/chat` returns.
+                LOGGER.info("nothing citable retrieved; returning the fallback answer")
+                put(
+                    (
+                        "final",
+                        _answer_response(
+                            answer.Answer(
+                                answer=answer.FALLBACK_ANSWER,
+                                citations=(),
+                                used_fallback=True,
+                            )
+                        ).model_dump(),
+                    )
+                )
+                return
+
+            pieces: list[str] = []
+
+            for piece in answer.stream_model(
+                regulation.config,
+                regulation.client,
+                prompt.messages,
+                should_stop=stop.is_set,
+            ):
+                pieces.append(piece)
+                put(("delta", {"text": piece}))
+
+            # The whole reply is validated and cited exactly as `/chat` validates and
+            # cites it, so a streamed answer can never cite an article `/chat` would refuse.
+            result = answer.answer_from_reply(
+                "".join(pieces), prompt.results, config=regulation.config
+            )
+
+            LOGGER.info(
+                "answered a %d-character question with %d citation(s) and %d earlier turn(s)",
+                len(prompt.question),
+                len(result.citations),
+                len(regulation.history),
+            )
+            put(("final", _answer_response(result).model_dump()))
+        except Exception as exc:
+            # Only the exception's type is logged: its message can carry the question.
+            LOGGER.error("the streamed answer failed: %s", type(exc).__name__)
+            put(("error", {"detail": STREAM_UNAVAILABLE}))
+        finally:
+            # The queue's sentinel is the last thing the reader sees, after any event.
+            put(None)
+
+    worker = threading.Thread(target=produce, name="chat-stream", daemon=True)
+    worker.start()
+
+    try:
+        while True:
+            item = await queue.get()
+
+            if item is None:
+                return
+
+            name, payload = item
+            yield _event(name, payload)
+
+            if await http_request.is_disconnected():
+                return
+    finally:
+        # A client that disconnected stops the model: no further piece is read, and the
+        # pieces already read are dropped with the request.
+        stop.set()
 
 
 @app.post(
