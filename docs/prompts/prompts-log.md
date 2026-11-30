@@ -184,3 +184,7 @@ Add tzdata to requirements.txt. I tested offline and these fail: "متى يبد�
 ## Prompt 31
 
 خلّك أنت تكملها، لا ترجعها للـ Developer Next, after the calendar fixes, on a new branch feat/chat-quality from this one, in ONE round with the Developer sub-agent: (1) follow-ups: when history exists, rewrite the question into a standalone one with one short model call before routing and retrieval, and give the classifier the history; test "كم نسبة الحرمان؟" then "وإذا عندي عذر؟". (2) the fallback and the verdict templates in Saudi dialect; quoted articles stay formal. (3) greetings, thanks and out-of-scope questions get a short dialect reply with no retrieval and no citation. Test each, run the full suite, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 32
+
+Two misses I found live: "شكرا لك" and "وش رايك بالهلال؟" get the regulation fallback; thanks needs a short dialect reply, and out-of-scope must say what the assistant covers instead of sending them to the registration deanship. Fix and test. Then on a new branch feat/streaming from this one: stream the regulation answer token by token over SSE (plan, calendar, small talk and templates can arrive whole), the frontend renders text as it arrives, the stop button aborts the stream, citations come in a final event. Developer sub-agent, run the full backend and frontend suites, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.

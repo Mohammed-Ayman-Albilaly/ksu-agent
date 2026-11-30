@@ -257,6 +257,45 @@ def test_a_greeting_followed_by_a_question_routes_on_the_question(api):
     ]
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "شكرا لك",
+        "شكرا لكم",
+        "شكرا لك على المساعدة",
+        "الله يعطيك العافية",
+    ],
+)
+def test_a_thanks_carrying_a_pronoun_is_still_a_thanks(message):
+    """«شكرا لك» is «شكرا» with a word after it, so it is a thanks and not a question."""
+    assert smalltalk.route_for(message) == smalltalk.THANKS
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "وش رايك بالهلال؟",
+        "من أفضل فريق الهلال ولا النصر؟",
+        "وش رايك في الاتحاد",
+        "مباراة الأهلي اليوم",
+    ],
+)
+def test_a_question_about_a_team_is_out_of_scope(message):
+    """A team is named with a preposition in front, and it is not a regulation question."""
+    assert smalltalk.route_for(message) == smalltalk.OUT_OF_SCOPE
+
+
+def test_the_out_of_scope_reply_says_what_the_assistant_covers():
+    """It offers the three things it does cover, and never sends the student to the deanship."""
+    reply = smalltalk.OUT_OF_SCOPE_REPLY
+
+    assert "أساعدك" in reply
+    assert "لائحة" in reply
+    assert "خطتك" in reply
+    assert "التقويم" in reply
+    assert "عمادة" not in reply
+
+
 def test_a_smalltalk_reply_never_leaks_the_question(api, caplog):
     client, _fake, _retriever = api()
 

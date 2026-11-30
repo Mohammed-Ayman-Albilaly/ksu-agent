@@ -60,8 +60,8 @@ _GREETING = re.compile(
 # a question the student asked after thanking, so it keeps the regulation's route.
 _THANKS = re.compile(
     r"(?:(?:ال)?له\s*)?(?:"
-    r"شكرا(?:\s*جزيلا)?"
-    r"|(?:ال)?شكر\s*(?:لك|لله)"
+    r"شكرا(?:\s*(?:جزيلا|لك|لكم|للمتابعه))?"
+    r"|(?:ال)?شكر\s*(?:لك|لكم|لله)"
     r"|مشكور(?:ه|ة)?"
     r"|يعطيك\s*(?:ال)?عافي(?:ه|ة)"
     r"|يعافيك(?:\s*(?:ال)?عافي(?:ه|ة))?"
@@ -72,16 +72,26 @@ _THANKS = re.compile(
 )
 
 # What a question names when this assistant has nothing to say about it: a restaurant, a poem, a joke,
-# a film, a song, a match, the weather, a recipe, a hotel, a trip. The word is matched whole, so «شعري»
-# and «مطاعمنا» are not the words here, and a regulation question never carries one of them.
+# a film, a song, a match, a team, the weather, a recipe, a hotel, a trip. The word is matched whole, so
+# «شعري» and «مطاعمنا» are not the words here, and a regulation question never carries one of them.
+#
+# A leading preposition is part of how a student writes the word — «بالهلال» is «الهلال» with a «ب» in
+# front — so it is allowed here rather than made a separate word. A club is named the way a student names
+# it: «الهلال» and «النصر» are teams, so a question about them is a question about football.
 _OFF_TOPIC = re.compile(
-    r"(?<![\u0621-\u064a])(?:ال)?(?:"
+    r"(?<![\u0621-\u064a])(?:ب|ل|ك|ف)?(?:ال)?(?:"
     r"مطعم|مطاعم|قصيد(?:ه|ة)|شعر|نكت(?:ه|ة)|فيلم|افلام"
     r"|اغني(?:ه|ة)|اغاني|مبارا(?:ه|ة)|مباريات"
     r"|كور(?:ه|ة)|سياح(?:ه|ة)|فندق|مطار|طبخ|وصف(?:ه|ة)|قهو(?:ه|ة)|طقس"
-    r"|movie|film|restaurant|poem|joke|song|weather|recipe"
+    r"|هلال|نصر|اتحاد|شباب|اهلي|دوري|منتخب|لاعب|ملعب"
+    r"|movie|film|restaurant|poem|joke|song|weather|recipe|football|match"
     r")(?![\u0621-\u064a])"
 )
+
+
+# What makes a message a question rather than a thanks with words after it: a question mark, or a
+# question word. «شكرا لك» carries neither and is a thanks; «شكرا، وش معدلي؟» carries both.
+_ASKS = re.compile(r"[?\u061f]|وش|ايش|كيف|متى|كم|ليش|هل|اين|أي|ماذا")
 
 
 def route_for(message: str) -> str | None:
@@ -100,6 +110,11 @@ def route_for(message: str) -> str | None:
         return GREETING
 
     if _THANKS.fullmatch(text):
+        return THANKS
+
+    # «شكرا لك على المساعدة» is a thanks with a few words after it and no question, so it is
+    # still a thanks; «شكرا، وش معدلي؟» carries a question and keeps the regulation's route.
+    if _THANKS.match(text) and not _ASKS.search(text):
         return THANKS
 
     if _OFF_TOPIC.search(text):
