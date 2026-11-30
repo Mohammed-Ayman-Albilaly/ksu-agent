@@ -180,3 +180,7 @@ Nearest event: the code is right, fix the two tests to 13, and the answer must n
 ## Prompt 30
 
 Add tzdata to requirements.txt. I tested offline and these fail: "متى يبدا الترم الثاني" gives أسبوع التعزيز (must be بداية الدراسة للفصل الثاني; ترم = فصل); "متى تبدأ الدراسة السنة الجاية" gives term 2 (must be the 2027/2028 start); "كم باقي", "متى بداية الصيفي" and "هل بكرة دوام" get no route (بكرة: say if tomorrow is Friday/Saturday or inside a break in the table, else that the table shows no holiday). Fix each, add each as a test, Developer sub-agent, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 31
+
+خلّك أنت تكملها، لا ترجعها للـ Developer Next, after the calendar fixes, on a new branch feat/chat-quality from this one, in ONE round with the Developer sub-agent: (1) follow-ups: when history exists, rewrite the question into a standalone one with one short model call before routing and retrieval, and give the classifier the history; test "كم نسبة الحرمان؟" then "وإذا عندي عذر؟". (2) the fallback and the verdict templates in Saudi dialect; quoted articles stay formal. (3) greetings, thanks and out-of-scope questions get a short dialect reply with no retrieval and no citation. Test each, run the full suite, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.

@@ -93,6 +93,16 @@ so a number from an earlier answer is not repeated unless this question's articl
 student's computed facts carry it. A history of more than six turns, a role other than `user`
 or `assistant`, or a blank or too-long content is `history_invalid`.
 
+A follow-up is resolved before it is routed. When `history` is not empty, `/chat` makes one
+short model call that rewrites the question into one that stands on its own — «وإذا عندي عذر؟»
+after «كم نسبة الحرمان؟» becomes a question about the excuse for an absence — and the
+rewritten text is what routing and retrieval read. With no `history` the call is not made. The
+rewrite is a convenience and never a dependency: a call that fails, or a reply that names no
+usable question, leaves the question as the student asked it, so a rewrite failure costs the
+resolution and never the answer. The rewritten text never replaces the question a `route_token` is
+issued for: the token is still signed over the student's own message, because
+`/chat/with-data` sends that same text back.
+
 A 503 answers a failure of the answer service itself: a missing index, a missing API key,
 or a model call that fails. Only the exception's type is logged, never its message, so a
 question or a value in it cannot reach a log line.
@@ -145,9 +155,10 @@ the question it answered:
 `basis` says what the answer rests on: `"regulation"` when the regulation answers
 the question, `"student_data"` when the student's own numbers are all there is (an
 exam clash, for example) and the answer then ends with a sentence saying so,
-`"plan"` when the answer comes from a programme's study plan table, and
-`"calendar"` when it comes from the academic calendar's dated rows. A response
-without `basis` is a regulation answer.
+`"plan"` when the answer comes from a programme's study plan table, `"calendar"`
+when it comes from the academic calendar's dated rows, and `"smalltalk"` when it is a
+general reply with no source behind it. A response without `basis` is a regulation
+answer.
 
 A `plan` answer is answered from the plan table with **no model call**: the table
 already holds the level's courses, their credit hours and their prerequisites, so a
@@ -189,6 +200,18 @@ never from this year's rows. The route is `calendar` and is decided by the regex
 `backend/app/intent.py` only; a bare `متى` does not take it, because it is also the plan
 and regulation questions' word, while a bare `كم باقي` does, because it asks how many days
 are left and names no event.
+
+A `smalltalk` answer is a greeting («السلام عليكم», «هلا», «مرحبا», «صباح الخير»), a thanks
+(«شكرا», «مشكور», «يعطيك العافية»), or a question outside this assistant's scope
+(«وش أفضل مطعم في الرياض؟», «اكتب لي قصيدة»). It is one short fixed reply in the Saudi
+dialect with **no model call and no retrieval**: the out-of-scope reply says briefly what the
+assistant does cover and offers to help with a regulation, plan or calendar question. Its
+`citations` is `[]` and its `basis` is `"smalltalk"`, so the website says it is a general reply
+and not a cited answer. The route is `smalltalk` and is decided by the regex in
+`backend/app/intent.py` only, from the words in `backend/scripts/smalltalk.py`. A greeting must
+be the whole message: «كيف أقدم على اختبار بديل؟» is a regulation question, and so is a greeting
+followed by a question — «هلا، كيف أقدم على اختبار بديل؟» — because answering it with a greeting
+would lose the question the student asked.
 
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a

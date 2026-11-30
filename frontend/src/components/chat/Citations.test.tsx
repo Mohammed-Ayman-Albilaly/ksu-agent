@@ -111,3 +111,22 @@ describe("the note under an answer that rests on the academic calendar", () => {
     expect(dictionary.en.chat.fromCalendar).toContain("academic calendar");
   });
 });
+
+describe("the note under a smalltalk reply", () => {
+  it("says it is a general reply and not a cited answer", () => {
+    render(<Citations citations={[]} basis="smalltalk" />);
+
+    expect(screen.getByText(t.chat.generalReply)).toBeTruthy();
+    expect(screen.queryByText(t.chat.noSource)).toBeNull();
+    expect(screen.queryByText(t.chat.notFromRegulation)).toBeNull();
+    expect(screen.queryByText(t.chat.fromStudyPlan)).toBeNull();
+    expect(screen.queryByText(t.chat.fromCalendar)).toBeNull();
+  });
+
+  it("has the note in both languages, saying no article stands behind it", () => {
+    expect(dictionary.ar.chat.generalReply).toContain("عامة");
+    expect(dictionary.ar.chat.generalReply).toContain("موثّقة");
+    expect(dictionary.en.chat.generalReply).toContain("general reply");
+    expect(dictionary.en.chat.generalReply).toContain("cited answer");
+  });
+});

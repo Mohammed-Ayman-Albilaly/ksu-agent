@@ -12,9 +12,15 @@ export type ChatErrorKind =
 
 /**
  * What an answer rests on: the regulation, the student's own numbers alone, a
- * programme's study plan table, or the academic calendar's dated rows.
+ * programme's study plan table, the academic calendar's dated rows, or nothing at all
+ * (a greeting, a thanks, or a question outside the assistant's scope).
  */
-export type AnswerBasis = "regulation" | "student_data" | "plan" | "calendar";
+export type AnswerBasis =
+  | "regulation"
+  | "student_data"
+  | "plan"
+  | "calendar"
+  | "smalltalk";
 
 /** One earlier turn of the conversation, in the shape the backend accepts. */
 export type ChatHistoryTurn = {
@@ -116,7 +122,10 @@ function parseCitations(value: unknown): Citation[] | null {
  * (an older server) is a regulation answer.
  */
 function parseBasis(value: unknown): AnswerBasis {
-  return value === "student_data" || value === "plan" || value === "calendar"
+  return value === "student_data" ||
+    value === "plan" ||
+    value === "calendar" ||
+    value === "smalltalk"
     ? value
     : "regulation";
 }

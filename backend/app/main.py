@@ -12,6 +12,12 @@ log line.
 A reasoning reply carries a `route_token` (app/route_token.py): the route the question was
 given, signed. `/chat/with-data` verifies it and answers from the route it names instead of
 deciding the kind again, so a question only the classifier routed is not refused there.
+
+A question that arrives with the conversation so far is first rewritten into one that stands on
+its own (app/followup.py), and that text is what routing and retrieval read; the route token is still
+signed over the student's own message, because `/chat/with-data` sends that text back. A greeting, a
+thanks and a question this assistant does not cover are answered from fixed text with no retrieval at
+all (backend/scripts/smalltalk.py), and the reply says so with `basis: "smalltalk"`.
 """
 
 from __future__ import annotations
@@ -32,7 +38,8 @@ from pydantic import BaseModel, Field, field_validator
 import answer
 import calendar_answers
 import plans_answer
-from app import facts, intent, route_token
+import smalltalk
+from app import facts, followup, intent, route_token
 from app.auth.routes import require_user, router as auth_router
 from app.auth.store import User
 from app.tools import ToolRequest, detect_personal_request
@@ -199,9 +206,10 @@ class CitationModel(BaseModel):
 
 
 # What an answer rests on: the regulation, the student's own numbers, a programme's plan
-# table, or the academic calendar's dates. The website says which before the student reads a
-# number no article supports.
-Basis = Literal["regulation", "student_data", "plan", "calendar"]
+# table, the academic calendar's dates, or nothing at all (a greeting, a thanks and a question
+# outside this assistant's scope). The website says which before the student reads a number no
+# article supports.
+Basis = Literal["regulation", "student_data", "plan", "calendar", "smalltalk"]
 
 
 class ChatResponse(BaseModel):
@@ -209,8 +217,10 @@ class ChatResponse(BaseModel):
 
     `basis` says what the answer rests on: "regulation" when the regulation answers the question,
     "student_data" when the student's own numbers are all there is, "plan" when the answer comes from a
-    programme's study plan table, and "calendar" when it comes from the academic calendar's dates, so the
-    website can say so before the student reads a number that no article supports.
+    programme's study plan table, "calendar" when it comes from the academic calendar's dates, and
+    "smalltalk" when it is a general reply with no source behind it (a greeting, a thanks, or a question
+    outside this assistant's scope), so the website can say so before the student reads a number that no
+    article supports.
     """
 
     type: Literal["answer"] = "answer"
@@ -304,16 +314,37 @@ def chat(
 ) -> ChatResponse | ToolResponse | ReasonResponse:
     """Answer one question: a tool request, a reasoning request, or an answer.
 
+    A greeting, a thanks and a question this assistant does not cover are answered from fixed
+    text with `basis: "smalltalk"` and no retrieval at all.
+
     Only for a signed-in student: require_user answers 401 before this runs. The student is
     taken here rather than through `dependencies`, because a reasoning reply carries a token
     that names the student it was issued for.
     """
+    # A greeting, a thanks and a question this assistant does not cover are answered with fixed
+    # text and no retrieval at all (app/intent.py's `detect_smalltalk_route`): no index is loaded, no
+    # model is called, and no article is cited, so the reply costs nothing and can carry no claim.
+    if intent.detect_smalltalk_route(request.message) is not None:
+        LOGGER.info(
+            "answered a %d-character question as %s",
+            len(request.message),
+            intent.SMALLTALK,
+        )
+        return _smalltalk_response(request.message)
+
+    # A follow-up names no subject of its own («وإذا عندي عذر؟»), so with the conversation so far it
+    # is first rewritten into a question that stands on its own, and that text is what every route below
+    # reads (app/followup.py). With no history there is nothing to resolve and the call is skipped. The
+    # route token is still signed over the student's own message, because `/chat/with-data` sends that
+    # text back.
+    question = _standalone_question(request)
+
     # The regex is the fast path: it costs nothing, so it decides first and its answer is
     # never second guessed. Only tool names and the route are logged — never the question.
-    personal = detect_personal_request(request.message)
+    personal = detect_personal_request(question)
 
     if personal is not None:
-        route = intent.route_name(personal, request.message)
+        route = intent.route_name(personal, question)
         LOGGER.info("routed a question to %s by regex", route)
         return _personal_response(
             personal, route=route, user_id=user.id, message=request.message
@@ -325,17 +356,17 @@ def chat(
     # answered by the one plan that holds it, or asks which programme when several do; a question with
     # neither costs no plan load. A table that is absent or unreadable falls through to the regulation
     # answer rather than failing the question.
-    plan_route = intent.detect_plan_route(request.message)
+    plan_route = intent.detect_plan_route(question)
 
     if plan_route is not None:
         LOGGER.info("routed a question to %s by plan table", plan_route)
 
-    plan = _plan_answer(request.message, plan_route)
+    plan = _plan_answer(question, plan_route)
 
     if plan is not None:
         LOGGER.info(
             "answered a %d-character question from %s",
-            len(request.message),
+            len(question),
             plan_route or "the plan tables",
         )
         return _plan_response(plan)
@@ -345,15 +376,15 @@ def chat(
     # answer is counted from today in Riyadh rather than from a model's guess. A question whose
     # date the table does not carry answers the fixed sentence that names the deanship, and a table
     # that is absent or unreadable falls through to the regulation answer it had before.
-    if intent.detect_calendar_route(request.message) == intent.CALENDAR:
+    if intent.detect_calendar_route(question) == intent.CALENDAR:
         LOGGER.info("routed a question to %s by calendar table", intent.CALENDAR)
 
-        date_answer = _calendar_answer(request.message)
+        date_answer = _calendar_answer(question)
 
         if date_answer is not None:
             LOGGER.info(
                 "answered a %d-character question from the calendar table",
-                len(request.message),
+                len(question),
             )
             return _calendar_response(date_answer)
 
@@ -371,7 +402,14 @@ def chat(
     try:
         config = get_config()
         client = get_client()
-        route = intent.classify(request.message, client=client, config=config)
+        # The earlier turns are the conversation so far, and they are context for the route: a
+        # follow-up the regex does not recognise can still be routed with them.
+        route = intent.classify(
+            question,
+            client=client,
+            config=config,
+            history=[turn.model_dump() for turn in request.history],
+        )
         personal = intent.request_for(route)
 
         if personal is not None:
@@ -380,7 +418,7 @@ def chat(
             )
 
         result = answer.answer_question(
-            request.message,
+            question,
             retriever=get_retriever(),
             client=client,
             config=config,
@@ -397,11 +435,47 @@ def chat(
         ) from None
     LOGGER.info(
         "answered a %d-character question with %d citation(s) and %d earlier turn(s)",
-        len(request.message),
+        len(question),
         len(result.citations),
         len(request.history),
     )
     return _answer_response(result)
+
+
+def _standalone_question(request: ChatRequest) -> str:
+    """The question as one that stands on its own, or as the student asked it.
+
+    A follow-up names no subject of its own, so the conversation so far is what says what it asks
+    about (app/followup.py). One short model call resolves it, and only when there is history to read:
+    with none the question is returned as it is and nothing is called.
+
+    A rewrite that fails, or that names no usable question, returns the student's own message, so the
+    answer is the one it was before this module existed rather than a 503. Building the client can fail
+    too — a missing key does — and that is the same: the question stands as asked.
+    """
+    if not request.history:
+        return request.message
+
+    try:
+        return followup.resolve(
+            request.message,
+            [turn.model_dump() for turn in request.history],
+            client=get_client(),
+            config=get_config(),
+        )
+    except Exception as exc:
+        LOGGER.error("the follow-up rewrite was unavailable: %s", type(exc).__name__)
+        return request.message
+
+
+def _smalltalk_response(message: str) -> ChatResponse:
+    """A greeting, a thanks or a question outside the scope: fixed text and no source.
+
+    Nothing is behind the reply, so it carries no citation and its `basis` says so: the website's note
+    under it says it is a general reply rather than a cited answer (frontend's `Citations`).
+    """
+    return ChatResponse(answer=smalltalk.reply(message), basis="smalltalk", citations=[])
+
 
 def _personal_response(
     personal: ToolRequest, *, route: str, user_id: str, message: str

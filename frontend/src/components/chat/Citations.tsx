@@ -28,13 +28,17 @@ export function Citations({ citations, basis }: CitationsProps) {
   const { t } = useLanguage();
   // An answer that rests on a study plan table or on the academic calendar is not from the
   // regulation: it is said so whether or not its table is cited, because neither table is one
-  // of the cited articles.
+  // of the cited articles. A smalltalk reply (a greeting, a thanks, a question outside the
+  // assistant's scope) has no source at all, so the note says it is a general reply and not a
+  // cited answer.
   const tableNote =
     basis === "plan"
       ? t.chat.fromStudyPlan
       : basis === "calendar"
         ? t.chat.fromCalendar
-        : null;
+        : basis === "smalltalk"
+          ? t.chat.generalReply
+          : null;
 
   if (citations.length === 0) {
     return (

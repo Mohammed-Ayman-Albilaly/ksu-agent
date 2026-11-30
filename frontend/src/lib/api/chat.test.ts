@@ -103,6 +103,18 @@ describe("a reasoning reply", () => {
       basis: "regulation",
     });
   });
+
+  it("keeps the smalltalk basis of a greeting, a thanks or an out-of-scope reply", () => {
+    expect(
+      parseChatResponse({ answer: "نص", citations: [], basis: "smalltalk" }),
+    ).toEqual({
+      ok: true,
+      kind: "answer",
+      answer: "نص",
+      citations: [],
+      basis: "smalltalk",
+    });
+  });
 });
 
 describe("sending the conversation so far", () => {
