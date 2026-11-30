@@ -88,7 +88,11 @@ function parseMessage(value: unknown): ChatMessage | null {
     message.errorKind = errorKind;
   }
 
-  if (basis === "regulation" || basis === "student_data") {
+  if (
+    basis === "regulation" ||
+    basis === "student_data" ||
+    basis === "smalltalk"
+  ) {
     message.basis = basis;
   }
 

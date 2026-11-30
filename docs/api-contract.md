@@ -93,9 +93,38 @@ so a number from an earlier answer is not repeated unless this question's articl
 student's computed facts carry it. A history of more than six turns, a role other than `user`
 or `assistant`, or a blank or too-long content is `history_invalid`.
 
+A follow-up is resolved before it is routed. When `history` is not empty, `/chat` makes one
+short model call that rewrites the question into one that stands on its own — «وإذا عندي عذر؟»
+after «كم نسبة الحرمان؟» becomes a question about the excuse for an absence — and the
+rewritten text is what routing and retrieval read. With no `history` the call is not made. The
+rewrite is a convenience and never a dependency: a call that fails, or a reply that names no
+usable question, leaves the question as the student asked it, so a rewrite failure costs the
+resolution and never the answer. The rewritten text never replaces the question a `route_token` is
+issued for: the token is still signed over the student's own message, because
+`/chat/with-data` sends that same text back.
+
 A 503 answers a failure of the answer service itself: a missing index, a missing API key,
 or a model call that fails. Only the exception's type is logged, never its message, so a
 question or a value in it cannot reach a log line.
+
+### POST /chat/stream — the same answer, streamed
+
+The same request body, the same sign-in and the same 422 codes as `/chat`, answered as
+`text/event-stream`. `/chat` is unchanged and stays the non-streaming path, so an existing client
+keeps working; the `final` event carries exactly the body `/chat` returns.
+
+Only the regulation answer is streamed. Every other route — a tool or reasoning request, a plan, a
+calendar and a small-talk answer — is answered with no model call, so it arrives as one `delta` and
+then the `final` body, and a client reads every route the same way.
+
+| Event | Body | When |
+| :--- | :--- | :--- |
+| `delta` | `{"text": "<piece>"}` | Repeated as the answer arrives. The text is the model's raw reply, which the client buffers until its `"answer"` field begins and renders from there. A plan, a calendar and a small-talk answer arrives as one `delta` holding the whole answer; a tool or reasoning reply carries no text and sends none. |
+| `final` | `{"type": "answer", "answer": "...", "citations": [ { "title": "...", "article": "...", "url": "..." } ], "basis": "..." }` | Exactly once, last. The body `/chat` returns: the whole reply parsed, guarded and cited as `/chat` parses, guards and cites it, or the fixed fallback when it cannot be parsed. A `tool` or a `reason` reply is the final body and nothing else. |
+| `error` | `{"detail": "<code>"}` | Instead of a `final`, when the model or the index fails. The code is the one `/chat` answers with, so a 503 is `{"detail": "unavailable"}`. The text that arrived is not sent as an answer, because the citation contract was never checked. |
+
+A `delta` never carries a citation: the citations arrive with the `final` body. A client that
+disconnects stops the model call, so a stopped answer costs no more tokens.
 
 ### POST /chat/with-data — reasoning questions only
 
@@ -144,8 +173,64 @@ the question it answered:
 
 `basis` says what the answer rests on: `"regulation"` when the regulation answers
 the question, `"student_data"` when the student's own numbers are all there is (an
-exam clash, for example) and the answer then ends with a sentence saying so. A
-response without `basis` is a regulation answer.
+exam clash, for example) and the answer then ends with a sentence saying so,
+`"plan"` when the answer comes from a programme's study plan table, `"calendar"`
+when it comes from the academic calendar's dated rows, and `"smalltalk"` when it is a
+general reply with no source behind it. A response without `basis` is a regulation
+answer.
+
+A `plan` answer is answered from the plan table with **no model call**: the table
+already holds the level's courses, their credit hours and their prerequisites, so a
+listing is assembled in code and no number in it comes from a model. It is cited
+against the plan's own `source_label` plus its edition (for example
+`مبادرة صاد — الخطة الشاملة 1445هـ`), with `article` `null` and `url` `""`,
+because a hand-supplied table has no published page and no URL is ever invented. The
+answer states the plan's authority every time: a plan from مبادرة صاد is never
+presented as the university's own. The route is `plan:<program_id>` and is decided by
+the regex in `backend/app/intent.py` only — a question that names no programme keeps
+the behaviour it had, because guessing the programme would answer from a plan the student
+never named.
+
+Two plan answers cite no plan, and their `citations` is `[]`: one that names several
+plans holding the course it was asked about and asks which programme, and one for
+`تقنية المعلومات` with no track, which asks which of the programme's tracks. `basis` is
+still `"plan"` in both, so the website says the answer comes from a study plan
+without claiming one of them.
+
+A `calendar` answer is answered from the academic calendar's table
+(`https://dar.ksu.edu.sa/ar/current`, downloaded by
+`backend/scripts/fetch_calendar.py` into `data/processed/calendar.json` and read by
+`backend/scripts/calendar_answers.py`) with **no model call**: the table already holds
+each row's date in both calendars, so the date and the days left are computed in code
+from today in `Asia/Riyadh`, and no date in the answer comes from a model. The module is
+`calendar_answers` and not `calendar`, because `calendar` is also the standard library's
+module and a file of that name in `backend/scripts` shadows it for the whole process.
+It is cited against the page the rows were read from —
+`title` `التقويم الجامعي 2026-2027م`, `article` `null` and `url`
+`https://dar.ksu.edu.sa/ar/current` — so the student can open the table. A question
+whose date the table does not carry (the add and drop period, for example) answers one
+fixed sentence saying the table does not carry it and pointing at عمادة القبول والتسجيل,
+never a guess, and it is cited against the same page. A question about tomorrow
+(`هل بكرة دوام`) is answered from the table too, in one paragraph: the weekend when it
+falls on a Friday or a Saturday, the break the table carries when one covers it, and
+otherwise a working day unless the university announces one. A question about the next
+academic year (`السنة الجاية`) is answered from the row whose term names a later year,
+never from this year's rows. The route is `calendar` and is decided by the regex in
+`backend/app/intent.py` only; a bare `متى` does not take it, because it is also the plan
+and regulation questions' word, while a bare `كم باقي` does, because it asks how many days
+are left and names no event.
+
+A `smalltalk` answer is a greeting («السلام عليكم», «هلا», «مرحبا», «صباح الخير»), a thanks
+(«شكرا», «مشكور», «يعطيك العافية»), or a question outside this assistant's scope
+(«وش أفضل مطعم في الرياض؟», «اكتب لي قصيدة»). It is one short fixed reply in the Saudi
+dialect with **no model call and no retrieval**: the out-of-scope reply says briefly what the
+assistant does cover and offers to help with a regulation, plan or calendar question. Its
+`citations` is `[]` and its `basis` is `"smalltalk"`, so the website says it is a general reply
+and not a cited answer. The route is `smalltalk` and is decided by the regex in
+`backend/app/intent.py` only, from the words in `backend/scripts/smalltalk.py`. A greeting must
+be the whole message: «كيف أقدم على اختبار بديل؟» is a regulation question, and so is a greeting
+followed by a question — «هلا، كيف أقدم على اختبار بديل؟» — because answering it with a greeting
+would lose the question the student asked.
 
 - The keys of `data` must equal the tools the `route_token` names, which are the tools
   the `/chat` reply named in `tools`, one entry each. A missing entry is `data_missing`; a

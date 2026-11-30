@@ -41,7 +41,7 @@ import sys
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from types import SimpleNamespace
 from typing import Any, Callable, Sequence
 
@@ -67,10 +67,11 @@ TOKENS_PER_PRICE_UNIT = 1_000_000
 MAX_QUESTION_CHARS = 1000
 
 # Shown when the retrieved articles do not support an answer. It is fixed text, not
-# something the model writes, so the wording cannot drift between answers.
+# something the model writes, so the wording cannot drift between answers. It is written in the
+# Saudi dialect the answers use, in one short paragraph, and it still says the regulation does not
+# carry the answer and points at the Deanship of Admission and Registration.
 FALLBACK_ANSWER = (
-    "لا تتوفر هذه المعلومة في لائحة الدراسة والاختبارات. "
-    "يرجى التواصل مع عمادة القبول والتسجيل للاستفسار."
+    "اللائحة ما فيها جواب لسؤالك، فتواصل مع عمادة القبول والتسجيل وهم يفيدونك."
 )
 
 SYSTEM_PROMPT = (
@@ -261,6 +262,20 @@ class ModelAnswer:
 
     supported: bool
     answer: str
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """One question's retrieved articles and the prompt built from them.
+
+    It is what `/chat` sends the model in one call and what `/chat/stream` streams from, so the
+    request is the same one either way and only the reading of the reply differs.
+    """
+
+    question: str
+    results: tuple[SearchResult, ...]
+    # None when nothing citable was retrieved: the answer is the fixed fallback then.
+    messages: list[dict] | None
 
 
 def load_config(config_path: Path = DEFAULT_CONFIG) -> ChatConfig:
@@ -608,6 +623,41 @@ def select_citations(
     return chosen or citations
 
 
+def answer_from_reply(
+    content: str | None,
+    results: Sequence[SearchResult],
+    *,
+    usage: object | None = None,
+    config: ChatConfig | None = None,
+) -> Answer:
+    """The validated answer for a model's raw reply, streamed or not.
+
+    `/chat` and `/chat/stream` both end here, so a streamed answer is parsed and cited
+    exactly as a non-streamed one: a reply that cannot be parsed, or that says the articles do
+    not support an answer, is the fixed fallback with no citation, and the citations are the
+    retrieved articles the answer names — never an article the prompt did not carry.
+
+    The number guard (``numbers_not_allowed``) runs where ``/chat`` runs it, in
+    ``_facts_answer``: it needs the computed facts a regulation question does not have, so it
+    cannot be applied here without answering a question the two paths differently.
+    """
+    parsed = parse_model_answer(content)
+
+    if parsed is None or not parsed.supported or not parsed.answer:
+        LOGGER.warning("the model returned no supported answer; using the fallback")
+        return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
+
+    citations = select_citations(parsed.answer, results)
+    cost = estimate_cost(usage, config) if config is not None else None
+    LOGGER.info(
+        "answered %d chars from %d retrieved article(s)%s",
+        len(parsed.answer),
+        len(citations),
+        f"; estimated cost ${cost:.6f}" if cost is not None else "",
+    )
+    return Answer(answer=parsed.answer, citations=citations, cost_usd=cost)
+
+
 def usage_counts(response) -> object | None:
     """One call's token usage in the shape ``estimate_cost`` reads.
 
@@ -657,6 +707,77 @@ def ask_model(
     return getattr(response, "content", None), usage_counts(response)
 
 
+def _chunk_text(chunk) -> str:
+    """The text of one streamed piece: its content as a string or as text blocks."""
+    content = getattr(chunk, "content", None)
+
+    if isinstance(content, str):
+        return content
+
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, Mapping) and isinstance(block.get("text"), str):
+                parts.append(block["text"])
+        return "".join(parts)
+
+    return ""
+
+
+def stream_model(
+    config: ChatConfig,
+    client,
+    messages: list[dict],
+    should_stop: Callable[[], bool] | None = None,
+) -> Iterator[str]:
+    """The chat model's reply as it arrives: its raw text pieces, in order.
+
+    The request is the one ``ask_model`` builds, so the wire request is unchanged and the
+    JSON mode still travels in ``extra_body``: LangChain's structured-output path would raise
+    on a reply cut off at the output limit instead of returning the text the fallback needs. The
+    caller accumulates the pieces and validates the whole reply with
+    ``answer_from_reply``, so a streamed answer is cited exactly as a non-streamed one.
+
+    ``should_stop`` is asked before each piece is read: a client that disconnected sets it, and
+    reading stops there, so a stopped answer costs no more tokens. A call that fails is
+    ``ModelUnavailable``, naming the model and the error type only.
+    """
+    stream = None
+    try:
+        stream = client.stream(
+            messages,
+            model=config.model,
+            temperature=config.temperature,
+            max_tokens=config.max_output_tokens,
+            **gateway.chat_request(config, truncated_reply_ok=True),
+        )
+        # The stream is pulled one piece at a time, so the stop is asked before the read: a
+        # plain for loop would read one piece past the stop.
+        iterator = iter(stream)
+        while True:
+            if should_stop is not None and should_stop():
+                break
+            try:
+                chunk = next(iterator)
+            except StopIteration:
+                break
+            text = _chunk_text(chunk)
+            if text:
+                yield text
+    except Exception as exc:  # network, timeout, rate limit, provider error
+        raise ModelUnavailable(
+            f"the chat model {config.model} failed: {type(exc).__name__}"
+        ) from exc
+    finally:
+        # Closing the model's own stream tells the provider to stop, so the pieces already
+        # read are the last ones this answer pays for.
+        close = getattr(stream, "close", None)
+        if callable(close):
+            close()
+
+
 def estimate_cost(usage, config: ChatConfig) -> float | None:
     """USD spent on one call, from the configured prices; None without usage."""
     if usage is None:
@@ -690,13 +811,13 @@ def _article(number: Any, results: Sequence[SearchResult]) -> str:
 
 
 def _absence_state(course: Mapping[str, Any]) -> str:
-    """One course's absence against the limit, in Arabic."""
+    """One course's absence against the limit, in the Saudi dialect of the answer."""
     margin = course.get("margin_percent")
     if margin is None:
-        return "لا يمكن الحكم عليه دون حد"
+        return "ما نقدر نحكم عليه بدون حد"
     if margin < 0:
-        return f"يتجاوز الحد بـ{_fmt(abs(margin))} نقطة مئوية"
-    return f"المتبقي قبل الحد {_fmt(margin)}%"
+        return f"متجاوز الحد بـ{_fmt(abs(margin))} نقطة مئوية"
+    return f"باقي لك {_fmt(margin)}% قبل الحد"
 
 
 def _absences_template(facts: Mapping[str, Any], results) -> str:
@@ -704,11 +825,13 @@ def _absences_template(facts: Mapping[str, Any], results) -> str:
     lines: list[str] = []
     if limit is None:
         lines.append(
-            "الحد الأقصى للغياب غير محدد في اللائحة المتاحة، فتحقق من عمادة القبول "
+            "حد الغياب ما هو مذكور في اللائحة اللي عندنا، فتحقق من عمادة القبول "
             "والتسجيل."
         )
     else:
         article = _article(facts.get("limit_article"), results)
+        # The rule itself is the article's own wording, so it stays formal and the
+        # citation form does not change; only the sentence around it is dialect.
         lines.append(
             "يُحرم الطالب من دخول الاختبار النهائي إذا قلت نسبة حضوره عن "
             f"{_fmt(100 - float(limit))}% من مجموع ساعات الاتصال لجميع أنشطة المقرر، أي إذا "
@@ -734,11 +857,11 @@ def _absence_verdict(facts: Mapping[str, Any]) -> list[str]:
         if course.get("near_limit") and course.get("status") != "over"
     ]
     if over:
-        return ["تجاوزت الحد في: " + "، ".join(over) + "."]
-    lines = ["لا يوجد مقرر تجاوز الحد."]
+        return ["المقررات اللي تعدت الحد: " + "، ".join(over) + "."]
+    lines = ["ما فيه مقرر تعدى الحد."]
     if near:
         lines.append(
-            "قريب من الحد (بفارق 5 نقاط أو أقل): " + "، ".join(near) + "."
+            "وقريب من الحد (فرق 5 نقاط أو أقل): " + "، ".join(near) + "."
         )
     return lines
 
@@ -750,9 +873,9 @@ def _academic_warning_template(facts: Mapping[str, Any], results) -> str:
     threshold = facts.get("threshold")
     if threshold is None:
         return (
-            start + " لم أجد في اللائحة المتاحة الحد الأدنى للمعدل الذي يُوجب الإنذار، "
-            "لذلك لا أستطيع الحكم. حالة الإنذار تظهر في سجلك الأكاديمي في Edugate، "
-            "ويمكنك سؤال مرشدك الأكاديمي."
+            start + " ما لقيت في اللائحة اللي عندنا الحد الأدنى للمعدل اللي يجيب الإنذار، "
+            "فما أقدر أحكم. حالة الإنذار تطلع في سجلك الأكاديمي في Edugate، "
+            "وتقدر تسأل مرشدك الأكاديمي."
         )
     article = _article(facts.get("threshold_article"), results)
     verdict = "أنت تحت الحد" if facts.get("below") else "أنت عند الحد أو أعلى منه"
@@ -761,7 +884,7 @@ def _academic_warning_template(facts: Mapping[str, Any], results) -> str:
 
 def _gpa_target_template(facts: Mapping[str, Any], results) -> str:
     if facts.get("target") is None:
-        return "لم أحدد المعدل المستهدف من سؤالك، فاذكره لأحسب المتوسط المطلوب."
+        return "ما عرفت المعدل اللي تبيه من سؤالك، فاذكره وأحسب لك المتوسط المطلوب."
     scale = _fmt(facts.get("scale"))
     lines = [
         f"معدلك التراكمي {_fmt(facts.get('current_gpa'))} من {scale} بعد "
@@ -769,24 +892,24 @@ def _gpa_target_template(facts: Mapping[str, Any], results) -> str:
     ]
     for entry in facts.get("required_average", []):
         line = (
-            f"- في {entry['next_hours']} ساعة تحتاج متوسطًا "
+            f"- على {entry['next_hours']} ساعة تحتاج تجيب متوسط "
             f"{_fmt(entry['required_average'])}"
         )
         if entry.get("impossible"):
-            line += f"، وهو أعلى من المقياس {scale}، فالمعدل المستهدف غير ممكن في هذا العدد من الساعات"
+            line += f"، وهذا أعلى من المقياس {scale}، يعني الهدف غير ممكن في هذا العدد من الساعات"
         lines.append(line + ".")
     if facts.get("target_possible") is False and not facts.get("required_average"):
-        lines.append("المعدل المستهدف غير ممكن بهذا العدد من الساعات.")
+        lines.append("الهدف غير ممكن بهذا العدد من الساعات.")
     return "\n".join(lines)
 
 
 def _graduation_template(facts: Mapping[str, Any], results) -> str:
-    lines = [f"يتبقى لك {_fmt(facts.get('remaining_hours'))} ساعة."]
+    lines = [f"باقي لك {_fmt(facts.get('remaining_hours'))} ساعة."]
     load = facts.get("max_term_load")
     exception = facts.get("max_term_load_exception")
     status = facts.get("load_status")
     if load is None:
-        lines.append("الحد الأعلى للعبء الدراسي غير محدد في اللائحة المتاحة.")
+        lines.append("حد العبء الدراسي ما هو مذكور في اللائحة اللي عندنا.")
     else:
         article = _article(facts.get("max_term_load_article"), results)
         exception_article = _article(
@@ -794,43 +917,43 @@ def _graduation_template(facts: Mapping[str, Any], results) -> str:
         )
         if status == "within":
             lines.append(
-                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، فيمكن تسجيلها في "
-                "فصل واحد، بشرط المتطلبات السابقة."
+                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، يعني تقدر تسجلها في "
+                "فصل واحد بشرط تخلص المتطلبات السابقة."
             )
         elif status == "needs_exception":
             lines.append(
-                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، ولعمادة شؤون "
-                f"القبول والتسجيل رفعه إلى {_fmt(exception)} وحدة دراسية"
-                f"{exception_article}، فيمكن تسجيل الساعات المتبقية في فصل واحد بموافقتها، "
-                "بشرط ألا تمنع المتطلبات السابقة ذلك."
+                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، وعمادة شؤون "
+                f"القبول والتسجيل تقدر ترفعه إلى {_fmt(exception)} وحدة دراسية"
+                f"{exception_article}، يعني تقدر تسجل الساعات المتبقية في فصل واحد بموافقتها، "
+                "بشرط ما تمنع المتطلبات السابقة ذلك."
             )
         elif status == "over":
             lines.append(
-                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، ولا يزيد على "
-                f"{_fmt(exception)} وحدة دراسية{exception_article}، فلا تكفيها خطة "
+                f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}، وما يزيد على "
+                f"{_fmt(exception)} وحدة دراسية{exception_article}، فما تكفيها خطة "
                 "فصل واحد."
             )
         else:
             lines.append(f"الحد الأعلى للعبء الدراسي {_fmt(load)} ساعة{article}.")
     if facts.get("sequence_pairs") and status in ("within", "needs_exception"):
         lines.append(
-            "تنبيه: وجود مقررين متتابعين قد يجعل التخرج في فصل واحد غير ممكن حتى مع "
-            "الموافقة."
+            "تنبيه: إذا عندك مقررين متتابعين، التخرج في فصل واحد يمكن يكون غير ممكن حتى "
+            "مع الموافقة."
         )
     for pair in facts.get("sequence_pairs", []):
         lines.append(
-            f"- {pair['first']} و{pair['second']} كلاهما متبقٍ، وقد يتطلب الثاني "
-            "إنهاء الأول أولاً؛ تأكد من المتطلبات السابقة في خطتك."
+            f"- {pair['first']} و{pair['second']} كلها باقية، والثاني يمكن يحتاج الأول "
+            "قبلها؛ تأكد من المتطلبات السابقة في خطتك."
         )
     mandatory = facts.get("mandatory_courses") or []
     if mandatory:
-        lines.append("- المقررات الإلزامية المتبقية: " + "، ".join(mandatory) + ".")
+        lines.append("- المقررات الإلزامية اللي باقية: " + "، ".join(mandatory) + ".")
     return "\n".join(lines)
 
 
 def _exam_conflicts_template(facts: Mapping[str, Any], results) -> str:
     if facts.get("has_conflicts"):
-        lines = ["تعارض في مواعيد الاختبارات النهائية:"]
+        lines = ["عندك تعارض في مواعيد الاختبارات النهائية:"]
         for conflict in facts.get("conflicts", []):
             lines.append(
                 f"- {conflict['date']} الساعة {conflict['time']}: "
@@ -838,10 +961,12 @@ def _exam_conflicts_template(facts: Mapping[str, Any], results) -> str:
                 + "."
             )
     else:
-        lines = ["لا يوجد تعارض بين مواعيد اختباراتك النهائية."]
+        lines = ["ما فيه تعارض بين مواعيد اختباراتك النهائية."]
     if facts.get("undated_count"):
+        # The count stands on its own, with no noun after it, so a count of one or two
+        # reads as it should and the number the facts state is unchanged.
         lines.append(
-            f"اختبار بلا تاريخ بعد: {facts['undated_count']}، فتحقق من موعده لاحقًا."
+            f"وفي اختبارات لسا بلا تاريخ: {facts['undated_count']}، فتحقق من مواعيدها بعدين."
         )
     return "\n".join(lines)
 
@@ -857,8 +982,8 @@ def _plan_week_template(facts: Mapping[str, Any], results) -> str:
             )
         for item in day.get("due", []):
             lines.append(
-                f"  - مستحق: {item.get('title')} ({item.get('course')}) — "
-                f"التسليم {item.get('time')}"
+                f"  - تسليم: {item.get('title')} ({item.get('course')}) — "
+                f"{item.get('time')}"
             )
             for block in item.get("free_blocks", []):
                 lines.append(
@@ -866,7 +991,7 @@ def _plan_week_template(facts: Mapping[str, Any], results) -> str:
                     f"({block.get('duration')})"
                 )
         if not day.get("classes") and not day.get("due"):
-            lines.append("  - لا محاضرات ولا واجبات مستحقة.")
+            lines.append("  - ما فيه محاضرات ولا واجبات.")
     return "\n".join(lines)
 
 
@@ -881,11 +1006,17 @@ _TEMPLATES = {
 
 
 def _english(kind: str, facts: Mapping[str, Any]) -> str:
-    """The same facts in English, for a question asked in English."""
+    """The same facts in English, for a question asked in English.
+
+    The Arabic answer is written in the Saudi dialect, which English has no form of: these
+    sentences are the same answer in the plain, everyday English the dialect's short sentences
+    stand for, and a rule quoted from an article stays in the regulation's own formal words with
+    its `(Article N)` citation unchanged.
+    """
     if kind == "absences":
         limit = facts.get("limit_percent")
         if limit is None:
-            return "The available regulation states no absence limit."
+            return "The regulation we have states no absence limit."
         article = facts.get("limit_article")
         article_text = f" (Article {article})" if isinstance(article, int) else ""
         lines = [
@@ -899,14 +1030,14 @@ def _english(kind: str, facts: Mapping[str, Any]) -> str:
             + (
                 f"{_fmt(abs(course['margin_percent']))} points over the limit."
                 if course.get("status") == "over"
-                else f"{_fmt(course.get('margin_percent'))}% left before the limit."
+                else f"you've got {_fmt(course.get('margin_percent'))}% left before the limit."
             )
             for course in facts.get("courses", [])
         ]
         lines.append(
-            "No course is over the limit."
+            "None of your courses is over the limit."
             if facts.get("any_over") is False
-            else "At least one course is over the limit."
+            else "You're over the limit in at least one course."
         )
         return "\n".join(lines)
     if kind == "academic_warning":
@@ -917,68 +1048,68 @@ def _english(kind: str, facts: Mapping[str, Any]) -> str:
         threshold = facts.get("threshold")
         if threshold is None:
             return (
-                gpa + ". The available regulation states no minimum for academic warning, "
-                "so I cannot say either way; your record in Edugate shows your standing, and "
+                gpa + ". The regulation we have states no minimum for academic warning, "
+                "so I can't tell either way; your record in Edugate shows your standing, and "
                 "your academic advisor can confirm it."
             )
         verdict = "below it" if facts.get("below") else "at or above it"
-        return f"{gpa}, against a minimum of {_fmt(threshold)}, and you are {verdict}."
+        return f"{gpa}, against a minimum of {_fmt(threshold)}, and you're {verdict}."
     if kind == "gpa_target":
         entries = facts.get("required_average", [])
         if not entries:
-            return "State the GPA you are aiming for and I will work out the average."
-        lines = ["To reach " + _fmt(facts.get("target")) + ":"]
+            return "Tell me the GPA you're after and I'll work out the average."
+        lines = ["To hit " + _fmt(facts.get("target")) + ":"]
         for entry in entries:
             line = f"- over {entry['next_hours']} hours you need an average of {_fmt(entry['required_average'])}"
             if entry.get("impossible"):
-                line += f", which is above the {_fmt(facts.get('scale'))}-point scale, so the target is out of reach in that many hours"
+                line += f", and that's above the {_fmt(facts.get('scale'))}-point scale, so the target's out of reach in that many hours"
             lines.append(line + ".")
         return "\n".join(lines)
     if kind == "graduation":
-        lines = [f"{_fmt(facts.get('remaining_hours'))} hours remain."]
+        lines = [f"You've got {_fmt(facts.get('remaining_hours'))} hours left."]
         status = facts.get("load_status")
         if status == "within":
             lines.append(
-                f"The maximum term load is {_fmt(facts.get('max_term_load'))} hours, so the "
-                "remaining hours can be taken in one term, subject to the prerequisites."
+                f"The most you can take in one term is {_fmt(facts.get('max_term_load'))} hours, "
+                "so the rest fits in one term as long as the prerequisites allow it."
             )
         elif status == "needs_exception":
             lines.append(
-                f"Above the {_fmt(facts.get('max_term_load'))}-hour maximum, but within the "
-                f"{_fmt(facts.get('max_term_load_exception'))} hours the Deanship of "
-                "Admission and Registration may approve, so the remaining hours can be taken in "
-                "one term with its approval, provided the prerequisites allow it."
+                f"That's over the {_fmt(facts.get('max_term_load'))}-hour maximum, but it's within "
+                f"the {_fmt(facts.get('max_term_load_exception'))} hours the Deanship of "
+                "Admission and Registration may approve, so the rest fits in one term with its "
+                "approval, as long as the prerequisites allow it."
             )
         elif status == "over":
             lines.append(
-                f"The load does not exceed the {_fmt(facts.get('max_term_load_exception'))} "
-                "hours the Deanship may approve, so one term does not suffice."
+                f"The load is over the {_fmt(facts.get('max_term_load_exception'))} "
+                "hours the Deanship may approve, so one term isn't enough."
             )
         else:
             lines.append(
-                f"The maximum term load is {_fmt(facts.get('max_term_load'))} hours."
+                f"The most you can take in one term is {_fmt(facts.get('max_term_load'))} hours."
             )
         if facts.get("sequence_pairs") and status in ("within", "needs_exception"):
             lines.append(
-                "Note: with two courses in sequence still to take, graduating in one term may "
-                "not be possible even with that approval."
+                "Heads up: with two courses in sequence still to take, one term may not be "
+                "possible even with that approval."
             )
         for pair in facts.get("sequence_pairs", []):
             lines.append(
                 f"- {pair['first']} and {pair['second']} are both still to take, and the "
-                "second may require the first first; check the prerequisites in your plan."
+                "second may need the first first; check the prerequisites in your plan."
             )
         return "\n".join(lines)
     if kind == "exam_conflicts":
         if not facts.get("has_conflicts"):
-            return "No exam clashes found."
-        return "Exam clashes:\n" + "\n".join(
+            return "No clashes in your final exams."
+        return "Your final exams clash:\n" + "\n".join(
             f"- {conflict['date']} at {conflict['time']}: "
             + ", ".join(conflict["courses"])
             for conflict in facts.get("conflicts", [])
         )
     if kind == "plan_week":
-        lines = [f"Your plan from {facts.get('from_en')} to {facts.get('to_en')}:"]
+        lines = [f"Here's your plan from {facts.get('from_en')} to {facts.get('to_en')}:"]
         for day in facts.get("days", []):
             if not day.get("classes") and not day.get("due"):
                 lines.append(f"- {day.get('day_en')} {day.get('date_en')}: nothing due.")
@@ -1219,6 +1350,40 @@ def _facts_answer(
     )
 
 
+def build_answer_prompt(
+    question: str,
+    *,
+    retriever: Retriever,
+    k: int = DEFAULT_K,
+    student_data: Mapping[str, Any] | None = None,
+    facts: Mapping[str, Any] | None = None,
+    extra_queries: Sequence[str] = (),
+    needs_regulation: bool = True,
+    history: Sequence[dict] | None = None,
+) -> Prompt:
+    """The articles retrieved for one question, and the prompt built from them.
+
+    `/chat` and `/chat/stream` both start here, so the request they send the model is the
+    same one: the stream adds nothing to the wire and takes nothing out of the guards. A
+    question with nothing citable returns a prompt whose ``messages`` is None, and the caller
+    answers the fixed fallback without calling the model at all.
+    """
+    question = (question or "").strip()
+    if not question:
+        raise ValueError("question is empty")
+    if len(question) > MAX_QUESTION_CHARS:
+        raise ValueError(
+            f"question is {len(question)} characters; the limit is "
+            f"{MAX_QUESTION_CHARS}"
+        )
+
+    results = retrieve_articles(question, retriever, k, extra_queries)
+    messages = build_messages(
+        question, results, student_data, facts, needs_regulation, history
+    )
+    return Prompt(question=question, results=tuple(results), messages=messages)
+
+
 def answer_question(
     question: str,
     *,
@@ -1249,32 +1414,30 @@ def answer_question(
     model call that fails raises ModelUnavailable instead: "the service is down" and
     "the regulation does not say" are different answers.
     """
-    question = (question or "").strip()
-    if not question:
-        raise ValueError("question is empty")
-    if len(question) > MAX_QUESTION_CHARS:
-        raise ValueError(
-            f"question is {len(question)} characters; the limit is "
-            f"{MAX_QUESTION_CHARS}"
-        )
-
-    results = retrieve_articles(question, retriever, k, extra_queries)
-    messages = build_messages(
-        question, results, student_data, facts, needs_regulation, history
+    prompt = build_answer_prompt(
+        question,
+        retriever=retriever,
+        k=k,
+        student_data=student_data,
+        facts=facts,
+        extra_queries=extra_queries,
+        needs_regulation=needs_regulation,
+        history=history,
     )
-    if messages is None:
+
+    if prompt.messages is None:
         LOGGER.info("nothing citable retrieved; returning the fallback answer")
         return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
-    content, usage = ask_model(config, client, messages)
-    parsed = parse_model_answer(content)
+
+    content, usage = ask_model(config, client, prompt.messages)
 
     if facts is not None:
         return _facts_answer(
-            question,
-            results,
-            parsed,
+            prompt.question,
+            prompt.results,
+            parse_model_answer(content),
             estimate_cost(usage, config),
-            messages=messages,
+            messages=prompt.messages,
             client=client,
             config=config,
             facts=facts,
@@ -1283,19 +1446,9 @@ def answer_question(
             source=source,
         )
 
-    if parsed is None or not parsed.supported or not parsed.answer:
-        LOGGER.warning("the model returned no supported answer; using the fallback")
-        return Answer(answer=FALLBACK_ANSWER, citations=(), used_fallback=True)
-
-    citations = select_citations(parsed.answer, results)
-    cost = estimate_cost(usage, config)
-    LOGGER.info(
-        "answered %d chars from %d retrieved article(s)%s",
-        len(parsed.answer),
-        len(citations),
-        f"; estimated cost ${cost:.6f}" if cost is not None else "",
+    return answer_from_reply(
+        content, prompt.results, usage=usage, config=config
     )
-    return Answer(answer=parsed.answer, citations=citations, cost_usd=cost)
 
 
 def main(argv: list[str] | None = None) -> int:

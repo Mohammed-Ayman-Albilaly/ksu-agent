@@ -15,7 +15,9 @@ function safeHref(url: string): string | null {
     const parsed = new URL(url);
 
     if (parsed.protocol === "https:" || parsed.protocol === "http:") {
-      return parsed.href;
+      // The url as the citation gives it: `parsed.href` normalizes "https://example" to
+      // "https://example/", which is not the link the source named.
+      return url;
     }
 
     return null;
@@ -26,11 +28,25 @@ function safeHref(url: string): string | null {
 
 export function Citations({ citations, basis }: CitationsProps) {
   const { t } = useLanguage();
+  // An answer that rests on a study plan table or on the academic calendar is not from the
+  // regulation: it is said so whether or not its table is cited, because neither table is one
+  // of the cited articles. A smalltalk reply (a greeting, a thanks, a question outside the
+  // assistant's scope) has no source at all, so the note says it is a general reply and not a
+  // cited answer.
+  const tableNote =
+    basis === "plan"
+      ? t.chat.fromStudyPlan
+      : basis === "calendar"
+        ? t.chat.fromCalendar
+        : basis === "smalltalk"
+          ? t.chat.generalReply
+          : null;
 
   if (citations.length === 0) {
     return (
       <p className="mt-3 border-t border-slate-200/80 pt-3 text-xs leading-relaxed text-muted">
-        {basis === "student_data" ? t.chat.notFromRegulation : t.chat.noSource}
+        {tableNote ??
+          (basis === "student_data" ? t.chat.notFromRegulation : t.chat.noSource)}
       </p>
     );
   }
@@ -86,6 +102,10 @@ export function Citations({ citations, basis }: CitationsProps) {
           );
         })}
       </ul>
+
+      {tableNote ? (
+        <p className="mt-2 text-xs leading-relaxed text-muted">{tableNote}</p>
+      ) : null}
     </div>
   );
 }

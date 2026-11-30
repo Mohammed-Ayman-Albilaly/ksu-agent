@@ -527,3 +527,278 @@ def test_plans_list_rejects_an_unknown_form(tmp_path):
 
     with pytest.raises(ValueError, match="form"):
         load_plans(config)
+
+
+# --------------------------------------------------------------------------
+# The CSV loader and the checks a plan must pass
+# --------------------------------------------------------------------------
+
+META_HEADER = "program_id,title,authority,source_label,edition,total_credits,track"
+PLAN_HEADER = "level,code,title,credits,prerequisites,kind"
+POOL_HEADER = "program_id,pool,pool_credits,code,title,credits,prerequisites,kind"
+DETAIL_HEADER = (
+    "program_id,code,min_completed_hours,corequisites,"
+    "lecture_hours,lab_hours,tutorial_hours"
+)
+
+
+def _write_csv(path, header, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(header + "\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+def _write_incoming(directory, *, plan_rows, pool_rows=(), detail_rows=None, total=46):
+    """The CSVs load_csv reads: the metadata, one programme, the pools, the details."""
+    _write_csv(
+        directory / "plans-meta.csv",
+        META_HEADER,
+        [f"swe,هندسة البرمجيات,sad,مبادرة صاد,1445,{total},"],
+    )
+    _write_csv(directory / "swe.csv", PLAN_HEADER, plan_rows)
+    _write_csv(directory / "elective-pools.csv", POOL_HEADER, list(pool_rows))
+    if detail_rows is not None:
+        _write_csv(directory / "course-details.csv", DETAIL_HEADER, list(detail_rows))
+    return directory
+
+
+BALANCED_ROWS = [
+    "3,ريض 151,الرياضيات المحددة,3,,required",
+    "3,عال 111,برمجة حاسبات (1),3,ريض 151,required",
+    "4,عال 113,برمجة حاسبات (2),4,عال 111,required",
+]
+
+
+def test_csv_reads_levels_courses_and_metadata(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات في السيرة النبوية,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert [one.level for one in plan.levels] == [3, 4]
+    assert [row.code for row in plans.level(plan, 3).courses] == ["ريض 151", "عال 111"]
+    assert plans.course(plan, "عال 113").credits == 4
+    assert plans.prerequisites(plan, "عال 113") == ["عال 111"]
+    assert plan.authority == "sad"
+    assert plan.edition == "1445"
+    assert plan.total_credits == 46
+    assert plan.pool_credits == 4
+
+
+def test_csv_row_with_no_code_is_an_elective(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[*BALANCED_ROWS[:2], "4,,مقرر اختياري,4,,elective"],
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    elective = [row for row in plans.level(plan, 4).courses if row.code is None]
+    assert len(elective) == 1
+    assert elective[0].elective is True
+    assert elective[0].credits == 4
+
+
+def test_a_plan_balances_when_its_rows_match_the_total_less_the_first_year_and_pools(
+    tmp_path,
+):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert plan.row_credits == 10
+    assert plan.expected_row_credits == 10
+    assert plans.validate(plan) == []
+
+
+def test_validate_reports_a_plan_that_does_not_balance(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,6,سلم 100,دراسات,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    problems = plans.validate(plan)
+
+    assert len(problems) == 1
+    assert "add up to 10 CH" in problems[0]
+    assert "pool = 8 CH" in problems[0]
+
+
+def test_validate_reports_a_code_repeated_inside_one_level(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[
+            "3,ريض 151,الرياضيات المحددة,3,,required",
+            "3,ريض 151,الرياضيات المحددة,3,,required",
+            "3,عال 111,برمجة,4,,required",
+        ],
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    problems = plans.validate(plans.load_csv("swe", incoming))
+
+    assert any("level 3 repeats ريض 151" in problem for problem in problems)
+
+
+def test_validate_accepts_a_first_year_prerequisite(tmp_path):
+    """The common first year is out of scope, so requiring one of its courses is normal."""
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[
+            "3,عال 111,برمجة حاسبات (1),4,تقن 101,required",
+            "3,ريض 151,الرياضيات المحددة,3,,required",
+            "4,عال 113,برمجة حاسبات (2),3,عال 111,required",
+        ],
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    assert plans.validate(plans.load_csv("swe", incoming)) == []
+
+
+def test_validate_reports_a_prerequisite_in_neither_the_plan_nor_the_first_year(
+    tmp_path,
+):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[
+            "3,عال 111,برمجة حاسبات (1),4,عال 999,required",
+            "3,ريض 151,الرياضيات المحددة,3,,required",
+            "4,عال 113,برمجة حاسبات (2),3,عال 111,required",
+        ],
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    problems = plans.validate(plans.load_csv("swe", incoming))
+
+    assert any("عال 999" in problem for problem in problems)
+
+
+def test_validate_reports_a_level_outside_the_range(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[
+            "3,ريض 151,الرياضيات المحددة,3,,required",
+            "3,عال 111,برمجة,3,,required",
+            "11,عال 113,برمجة (2),4,,required",
+        ],
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    problems = plans.validate(plans.load_csv("swe", incoming))
+
+    assert any("level 11 is outside 1..10" in problem for problem in problems)
+
+
+def test_a_programme_missing_from_the_metadata_is_named(tmp_path):
+    incoming = _write_incoming(tmp_path, plan_rows=BALANCED_ROWS)
+
+    with pytest.raises(plans.PlanError, match="cs is not in plans-meta.csv"):
+        plans.load_csv("cs", incoming)
+
+
+def test_a_course_row_without_credit_hours_is_rejected(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=[
+            "3,ريض 151,الرياضيات المحددة,ثلاث,,required",
+            "3,عال 111,برمجة,3,,required",
+            "4,عال 113,برمجة (2),4,,required",
+        ],
+    )
+
+    with pytest.raises(plans.PlanError, match="credits is not an integer"):
+        plans.load_csv("swe", incoming)
+
+
+def test_course_details_carry_the_co_requisite_and_the_hours_gate(tmp_path):
+    """A co-requisite is taken in the same term; an hours gate replaces a prerequisite."""
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=[
+            "swe,عال 111,,عال 113,3,2,1",
+            "swe,عال 113,95,,3,0,2",
+        ],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert plans.co_requisites(plan, "عال 111") == ["عال 113"]
+    assert plans.co_requisites(plan, "عال 113") == []
+    assert plans.hours_gate(plan, "عال 113") == 95
+    assert plans.hours_gate(plan, "عال 111") is None
+    assert plans.validate(plan) == []
+
+
+def test_a_plan_without_course_details_still_loads(tmp_path):
+    """The details file is optional: a level listing does not need it."""
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+    )
+
+    plan = plans.load_csv("swe", incoming)
+
+    assert plans.co_requisites(plan, "عال 111") == []
+    assert plans.hours_gate(plan, "عال 111") is None
+    assert plans.validate(plan) == []
+
+
+def test_validate_reports_a_co_requisite_the_plan_does_not_offer(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=["swe,عال 111,,عال 999,3,2,1"],
+    )
+
+    problems = plans.validate(plans.load_csv("swe", incoming))
+
+    assert any("taken alongside عال 999" in problem for problem in problems)
+
+
+def test_a_non_integer_hours_gate_is_rejected(tmp_path):
+    incoming = _write_incoming(
+        tmp_path,
+        plan_rows=BALANCED_ROWS,
+        pool_rows=["swe,متطلبات الجامعة,4,سلم 100,دراسات,2,,university"],
+        detail_rows=["swe,عال 111,تسعون,,3,2,1"],
+    )
+
+    with pytest.raises(plans.PlanError, match="min_completed_hours is not an integer"):
+        plans.load_csv("swe", incoming)
+
+
+# The hand-supplied set is git-ignored, so this is skipped on a fresh clone.
+SHIPPED = plans.DEFAULT_INCOMING_DIR / "plans-meta.csv"
+SHIPPED_PROGRAMS = (
+    "swe",
+    "ce",
+    "cs",
+    "is",
+    "it-cyber",
+    "it-network-iot",
+    "it-dsai",
+)
+
+
+@pytest.mark.skipif(not SHIPPED.exists(), reason="the plan CSVs are not present")
+@pytest.mark.parametrize("program", SHIPPED_PROGRAMS)
+def test_every_shipped_plan_balances_and_has_no_defect(program):
+    plan = plans.load_csv(program)
+
+    assert plan.row_credits == plan.expected_row_credits
+    assert plans.validate(plan) == []

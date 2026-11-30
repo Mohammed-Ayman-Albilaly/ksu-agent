@@ -1,0 +1,25 @@
+# The academic calendar source for KSU Agent ingestion.
+#
+# The URL of the page and every path the pipeline writes live here, never in a
+# script: a new year's calendar, or a replaced page, is an edit to this file
+# followed by `python backend/scripts/fetch_calendar.py`.
+#
+#   id         stable identifier; also the raw page's meta file name (<id>.meta.json)
+#   title      the calendar's own name, quoted in an answer's citation
+#   url        the server-rendered page carrying the dated tables
+#   raw_dir    where the page and its meta file are saved (git-ignored)
+#   filename   the saved page's name, a bare file name
+#   processed  the parsed events every calendar answer reads (git-ignored)
+#   timeout    the download's timeout, in seconds
+#
+# A re-run downloads the page and compares its SHA-256 with the one its meta file
+# recorded: the same hash parses nothing and says so, and --force re-parses anyway.
+
+[calendar]
+id = "current"
+title = "التقويم الجامعي"
+url = "https://dar.ksu.edu.sa/ar/current"
+raw_dir = "data/raw/calendar"
+filename = "current.html"
+processed = "data/processed/calendar.json"
+timeout = 60

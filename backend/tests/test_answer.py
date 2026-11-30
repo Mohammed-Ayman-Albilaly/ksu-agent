@@ -187,10 +187,7 @@ def test_fallback_is_the_exact_text_and_is_cited_nowhere(tmp_path):
         reply(False, ""),
     )
 
-    assert result.answer == (
-        "لا تتوفر هذه المعلومة في لائحة الدراسة والاختبارات. "
-        "يرجى التواصل مع عمادة القبول والتسجيل للاستفسار."
-    )
+    assert result.answer == answer.FALLBACK_ANSWER
     assert result.citations == ()
 
 
@@ -558,7 +555,7 @@ def test_the_template_for_eighteen_hours_says_one_term_without_promising_it():
         graduation_facts(18, thresholds()), "كم يتبقى لي؟", [ARTICLE_24]
     )
 
-    assert "فيمكن تسجيلها في فصل واحد، بشرط المتطلبات السابقة" in text
+    assert "يعني تقدر تسجلها في فصل واحد بشرط تخلص المتطلبات السابقة" in text
     assert "فتتخرج" not in text
     assert "عمادة شؤون القبول والتسجيل" not in text
 
@@ -568,8 +565,8 @@ def test_the_template_for_twenty_three_hours_asks_for_approval_and_keeps_the_con
         graduation_facts(23, thresholds()), "كم يتبقى لي؟", [ARTICLE_24]
     )
 
-    assert "فيمكن تسجيل الساعات المتبقية في فصل واحد بموافقتها" in text
-    assert "بشرط ألا تمنع المتطلبات السابقة ذلك" in text
+    assert "يعني تقدر تسجل الساعات المتبقية في فصل واحد بموافقتها" in text
+    assert "بشرط ما تمنع المتطلبات السابقة ذلك" in text
     assert "فتتخرج" not in text
 
 
@@ -590,7 +587,8 @@ def test_two_sequential_courses_warn_that_one_term_may_not_work():
 
     assert computed["sequence_pairs"]
     assert (
-        "تنبيه: وجود مقررين متتابعين قد يجعل التخرج في فصل واحد غير ممكن حتى مع الموافقة."
+        "تنبيه: إذا عندك مقررين متتابعين، التخرج في فصل واحد يمكن يكون غير ممكن حتى "
+        "مع الموافقة."
         in text
     )
     assert "فتتخرج" not in text
@@ -763,8 +761,8 @@ ARTICLE_25 = make_result(
 def test_the_absences_template_states_each_course_and_its_remaining_margin():
     text = answer.template_answer(absence_facts(21, 11.86), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "تفاضل وتكامل (430): 21% — المتبقي قبل الحد 4%" in text
-    assert "قواعد البيانات (431): 11.86% — المتبقي قبل الحد 13.14%" in text
+    assert "تفاضل وتكامل (430): 21% — باقي لك 4% قبل الحد" in text
+    assert "قواعد البيانات (431): 11.86% — باقي لك 13.14% قبل الحد" in text
     # Article 25's own words: attendance of the contact hours, not a paraphrase of them.
     assert "يُحرم الطالب من دخول الاختبار النهائي" in text
     assert "75% من مجموع ساعات الاتصال لجميع أنشطة المقرر" in text
@@ -786,7 +784,7 @@ def test_the_english_absences_template_follows_article_25_too():
 def test_the_absences_template_names_the_near_course_without_calling_it_over():
     text = answer.template_answer(absence_facts(21, 11.86), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "لا يوجد مقرر تجاوز الحد" in text
+    assert "ما فيه مقرر تعدى الحد" in text
     assert "قريب من الحد" in text
     assert "تفاضل وتكامل" in text.split("قريب من الحد")[1]
     assert "قواعد البيانات" not in text.split("قريب من الحد")[1]
@@ -795,8 +793,8 @@ def test_the_absences_template_names_the_near_course_without_calling_it_over():
 def test_the_absences_template_names_the_course_over_the_limit():
     text = answer.template_answer(absence_facts(27, 11), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "تجاوزت الحد في: تفاضل وتكامل" in text
-    assert "لا يوجد مقرر تجاوز الحد" not in text
+    assert "المقررات اللي تعدت الحد: تفاضل وتكامل" in text
+    assert "ما فيه مقرر تعدى الحد" not in text
 
 
 # --- academic warning -----------------------------------------------------
@@ -902,7 +900,7 @@ def test_the_conflicts_template_says_so_when_there_is_none():
         "هل عندي تعارض في الاختبارات النهائية؟",
     )
 
-    assert "لا يوجد تعارض" in text
+    assert "ما فيه تعارض" in text
 
 
 # --- planning the week ----------------------------------------------------
@@ -966,7 +964,7 @@ def test_the_week_template_puts_schedule_day_one_on_sunday():
 
     sunday = text.split("- الأحد 22 نوفمبر")[1].split("- الاثنين")[0]
     assert "هندسة البرمجيات" in sunday
-    assert "لا محاضرات ولا واجبات" not in sunday
+    assert "ما فيه محاضرات ولا واجبات" not in sunday
 
 
 def test_the_week_template_suggests_a_free_block_before_the_due_time():
@@ -987,7 +985,7 @@ def test_the_week_template_states_no_iso_date():
 def test_the_week_template_says_which_days_have_nothing():
     text = answer.template_answer(week_facts(), "كيف أوزع وقتي هالأسبوع؟")
 
-    assert "لا محاضرات ولا واجبات" in text
+    assert "ما فيه محاضرات ولا واجبات" in text
 
 
 # --- answering a verdict kind from the template ----------------------------
@@ -1005,7 +1003,8 @@ def test_a_verdict_kind_is_answered_from_the_template_without_a_model():
         extra_queries=("نسبة الغياب والحرمان",),
     )
 
-    assert "المتبقي قبل الحد" in result.answer
+    assert "باقي لك" in result.answer
+    assert "قبل الحد" in result.answer
     assert [query for query, _k in searcher.queries] == [
         "هل أنا قريب من الحرمان؟",
         "نسبة الغياب والحرمان",

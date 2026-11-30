@@ -119,6 +119,9 @@ export type Dictionary = {
     opensInNewTab: string;
     noSource: string;
     notFromRegulation: string;
+    fromStudyPlan: string;
+    fromCalendar: string;
+    generalReply: string;
     searching: string;
     disclaimer: string;
     newMessages: string;
@@ -310,6 +313,12 @@ const ar: Dictionary = {
       "لم يُعثر على مصدر رسمي لهذه الإجابة. للتأكد، راجع عمادة القبول والتسجيل.",
     notFromRegulation:
       "هذه الإجابة مبنية على بياناتك أنت، ولا يجيب عليها حكم في اللائحة.",
+    fromStudyPlan:
+      "هذه الإجابة من الخطة الدراسية للبرنامج، ومصدرها جدول الخطة الدراسي المعتمد لا لائحة الدراسة والاختبارات.",
+    fromCalendar:
+      "هذه الإجابة من التقويم الجامعي، ومصدرها صفحة التقويم المنشورة من عمادة القبول والتسجيل لا لائحة الدراسة والاختبارات.",
+    generalReply:
+      "هذه إجابة عامة وليست إجابة موثّقة بمصدر، فلا يوجد نص مادة وراءها.",
     searching: "جارٍ البحث في المصادر…",
     disclaimer: "قد يخطئ المساعد. تحقق دائمًا من المصدر.",
     newMessages: "رسائل جديدة",
@@ -528,6 +537,12 @@ const en: Dictionary = {
       "No official source was found for this answer. Please confirm with the Deanship of Admission and Registration.",
     notFromRegulation:
       "This answer rests on your own data; no rule in the regulation answers it.",
+    fromStudyPlan:
+      "This answer comes from the programme's study plan; its source is the plan table, not the Study and Examination Regulations.",
+    fromCalendar:
+      "This answer comes from the academic calendar; its source is the page published by the Deanship of Admission and Registration, not the Study and Examination Regulations.",
+    generalReply:
+      "This is a general reply, not a cited answer, so no article stands behind it.",
     searching: "Searching the official sources…",
     disclaimer: "The assistant can make mistakes. Always check the source.",
     newMessages: "New messages",

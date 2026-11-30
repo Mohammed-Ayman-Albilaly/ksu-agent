@@ -84,6 +84,16 @@ describe("a reasoning reply", () => {
     });
 
     expect(
+      parseChatResponse({ answer: "نص", citations: [], basis: "calendar" }),
+    ).toEqual({
+      ok: true,
+      kind: "answer",
+      answer: "نص",
+      citations: [],
+      basis: "calendar",
+    });
+
+    expect(
       parseChatResponse({ answer: "نص", citations: [], basis: "something" }),
     ).toEqual({
       ok: true,
@@ -91,6 +101,18 @@ describe("a reasoning reply", () => {
       answer: "نص",
       citations: [],
       basis: "regulation",
+    });
+  });
+
+  it("keeps the smalltalk basis of a greeting, a thanks or an out-of-scope reply", () => {
+    expect(
+      parseChatResponse({ answer: "نص", citations: [], basis: "smalltalk" }),
+    ).toEqual({
+      ok: true,
+      kind: "answer",
+      answer: "نص",
+      citations: [],
+      basis: "smalltalk",
     });
   });
 });

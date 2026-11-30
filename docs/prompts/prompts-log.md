@@ -156,3 +156,43 @@ In backend/app/main.py add CORSMiddleware allowing exactly http://localhost:3000
 In docs/api-contract.md add the auth endpoints the front-end team listed (register, login, logout, me, cookie session, 401 on unauthenticated chat, validation codes) under a heading "Planned, not implemented", quoting their shapes and status codes without inventing any behaviour.
 Add pytest tests for the CORS headers on an OPTIONS preflight from http://localhost:3000 and for both 422 codes, then run the preflight and report the headers and status codes.
 Save this prompt in "docs/prompts/prompts-log.md" under the next "Prompt N" heading. Do not commit and do not open a PR.
+
+## Prompt 25
+
+Yes, build it, but first create a new branch feat/plans-from-csv from an up-to-date main; don't work on main. Do your 4 steps in order and run the tests after each one. Commit locally only: don't push or open a PR until I confirm. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 26
+
+Good work. I ran these offline and they fail: "وش مواد المستوى الخامس في علوم الحاسب" gives the overview, not level 5 (ordinal words); "وش متطلب مشروع التخرج 1 في هندسة البرمجيات" and "متى اقدر اسجل التدريب الميداني في نظم المعلومات" get no answer (course by name, training hours gate); "كم ساعة تخصص هندسة الحاسب" gets nothing (answer 160 and its split from plans-meta); "وش المواد الاختيارية في علوم الحاسب" ignores elective-pools.csv; "وش متطلب هاب 496" with no program gets nothing (answer from every plan holding it, or ask which). Fix each, add each as a test, write natural Saudi-dialect Arabic with correct number agreement (not "6 مستوى", "3 ساعة"), and shorten the source note to one line. Commit locally on the same branch, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 27
+
+1) Yes, collapse electives to groups + hours and list one group when asked. 2) Keep Latin digits, and write ساعات not CH. Also: accept names without ال (هندسة برمجيات), and تقنية المعلومات with no track asks which track. Commit that, then on a new branch feat/academic-calendar from this one build the calendar: a script reads https://dar.ksu.edu.sa/ar/current into data/processed/calendar.json (label, start, end, Gregorian + Hijri, fetched_at) and refreshes when the page changes; a calendar route in intent.py; dates answered in code from today in Asia/Riyadh (next holiday, days left, when finals start), no model call; the fixed fallback for what the table lacks (e.g. add/drop deadlines). Test each, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 28
+
+When this step is done, delegate every next coding step (the calendar and after) to the Developer sub-agent, not ai-ml-engineer, and run the tests yourself after each step. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 29
+
+Nearest event: the code is right, fix the two tests to 13, and the answer must name the event (بداية الاختبارات النهائية). Questions about الإجازة still use next_break. Commit locally only: do NOT push or open a PR. Keep using the Developer sub-agent. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 30
+
+Add tzdata to requirements.txt. I tested offline and these fail: "متى يبدا الترم الثاني" gives أسبوع التعزيز (must be بداية الدراسة للفصل الثاني; ترم = فصل); "متى تبدأ الدراسة السنة الجاية" gives term 2 (must be the 2027/2028 start); "كم باقي", "متى بداية الصيفي" and "هل بكرة دوام" get no route (بكرة: say if tomorrow is Friday/Saturday or inside a break in the table, else that the table shows no holiday). Fix each, add each as a test, Developer sub-agent, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 31
+
+خلّك أنت تكملها، لا ترجعها للـ Developer Next, after the calendar fixes, on a new branch feat/chat-quality from this one, in ONE round with the Developer sub-agent: (1) follow-ups: when history exists, rewrite the question into a standalone one with one short model call before routing and retrieval, and give the classifier the history; test "كم نسبة الحرمان؟" then "وإذا عندي عذر؟". (2) the fallback and the verdict templates in Saudi dialect; quoted articles stay formal. (3) greetings, thanks and out-of-scope questions get a short dialect reply with no retrieval and no citation. Test each, run the full suite, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 32
+
+Two misses I found live: "شكرا لك" and "وش رايك بالهلال؟" get the regulation fallback; thanks needs a short dialect reply, and out-of-scope must say what the assistant covers instead of sending them to the registration deanship. Fix and test. Then on a new branch feat/streaming from this one: stream the regulation answer token by token over SSE (plan, calendar, small talk and templates can arrive whole), the frontend renders text as it arrives, the stop button aborts the stream, citations come in a final event. Developer sub-agent, run the full backend and frontend suites, commit locally, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 33
+
+On branch feat/streaming there is uncommitted SSE streaming work with 3 failing tests: backend test_chat_stream.py::test_a_stopped_answer_stops_reading_the_model, frontend chatStream.test.ts (escape decoding: decode a whole escape, wait for half of one) and ChatScreen.stream.test.tsx (final body and citations replace the streamed text). Use the Developer sub-agent (not ai-ml-engineer) to fix them, and also change the reply wording 'تبي أسأل' to 'تبي تسأل'. Run the full backend and frontend suites, then commit locally on feat/streaming; do not push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 34
+
+Two calendar routing bugs I found live (same in /chat and /chat/stream): (1) "متى يبدأ الفصل الثاني؟" and "متى ينتهي الفصل الأول" miss the calendar: accept الفصل + الأول/الثاني/الصيفي as a term, but "متى يتم فصل الطالب من الجامعة؟" must stay regulation. (2) "متى أقدر أؤجل الدراسة؟" is a deferral rule but gets the term-2 start date: متى + الدراسة alone must not route to the calendar unless the question asks when study starts or ends (تبدأ/بداية/تنتهي/نهاية). Add each sentence as a test, Developer sub-agent, full backend suite, commit locally on feat/streaming, no push. Append this prompt to docs/prompts/prompts-log.md.

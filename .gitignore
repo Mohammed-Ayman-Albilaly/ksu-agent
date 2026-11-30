@@ -11,6 +11,8 @@
 data/raw/
 data/private/
 data/processed/
+# Study-plan CSVs supplied by hand, and their screenshots.
+data/incoming/
 # In-progress downloads and lock-file writes
 *.part
 

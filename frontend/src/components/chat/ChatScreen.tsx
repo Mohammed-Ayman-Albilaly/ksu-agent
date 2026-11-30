@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/chat/EmptyState";
 import { MessageList } from "@/components/chat/MessageList";
 import {
   MAX_HISTORY_TURNS,
+  readableAnswer,
   sendMessage,
   sendWithData,
   type ChatHistoryTurn,
@@ -64,6 +65,9 @@ export function ChatScreen() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [pending, setPending] = useState(false);
+  // The answer as it arrives, before its final body lands. It is state of its own and not a
+  // message, so a growing answer is never written to storage and never joins the history.
+  const [streaming, setStreaming] = useState("");
   const [text, setText] = useState("");
   // The consent step's values live here and nowhere else: not in the message list, not in
   // storage, not in the URL. Approving or cancelling drops them (ADR 0001, rule 5).
@@ -174,6 +178,11 @@ export function ChatScreen() {
       const controller = new AbortController();
       abortRef.current = controller;
       setPending(true);
+      setStreaming("");
+
+      // The reply's own raw text, as it arrives: the answer inside it is what is shown,
+      // so the JSON it travels in never reaches the student (readableAnswer).
+      let received = "";
 
       // The earlier turns go with the question: the server keeps no conversation of its own.
       const result = await sendMessage({
@@ -181,13 +190,25 @@ export function ChatScreen() {
         sessionId,
         history,
         signal: controller.signal,
+        onDelta: (piece) => {
+          if (!mountedRef.current || requestRef.current !== requestId) {
+            return;
+          }
+
+          received += piece;
+          setStreaming(readableAnswer(received));
+        },
       });
 
       if (!mountedRef.current || requestRef.current !== requestId) {
         return;
       }
 
+      // What arrived is the answer only if the reply never landed: it is kept below.
+      const partial = readableAnswer(received);
+
       if (result.ok && result.kind === "tool") {
+        setStreaming("");
         await answerWithTool(result.tool, requestId);
         return;
       }
@@ -203,6 +224,7 @@ export function ChatScreen() {
 
         abortRef.current = null;
         setPending(false);
+        setStreaming("");
 
         if (!outcome.ok) {
           appendMessage({
@@ -221,8 +243,10 @@ export function ChatScreen() {
 
       abortRef.current = null;
       setPending(false);
+      setStreaming("");
 
       if (result.ok && result.kind === "answer") {
+        // The final body replaces what arrived: it carries the citations.
         appendMessage({
           id: createId(),
           role: "assistant",
@@ -235,6 +259,18 @@ export function ChatScreen() {
       }
 
       if (result.error === "aborted") {
+        // Stopping keeps the answer that arrived, with the question that asked it: a
+        // stopped answer is not a failure, so no error bubble appears.
+        if (partial) {
+          appendMessage({
+            id: createId(),
+            role: "assistant",
+            text: partial,
+            status: "ok",
+          });
+          return;
+        }
+
         setMessages((current) =>
           current.filter((message) => message.id !== userMessageId),
         );
@@ -328,6 +364,7 @@ export function ChatScreen() {
     setConsent(null);
     setSessionId(createId());
     setMessages([]);
+    setStreaming("");
     setText("");
     textareaRef.current?.focus();
   }, []);
@@ -440,6 +477,7 @@ export function ChatScreen() {
       <MessageList
         messages={messages}
         pending={pending}
+        streamingText={streaming}
         onRetry={retry}
         emptyState={
           <EmptyState firstName={firstName} onSelect={send} disabled={pending} />
