@@ -196,3 +196,7 @@ On branch feat/streaming there is uncommitted SSE streaming work with 3 failing 
 ## Prompt 34
 
 Two calendar routing bugs I found live (same in /chat and /chat/stream): (1) "متى يبدأ الفصل الثاني؟" and "متى ينتهي الفصل الأول" miss the calendar: accept الفصل + الأول/الثاني/الصيفي as a term, but "متى يتم فصل الطالب من الجامعة؟" must stay regulation. (2) "متى أقدر أؤجل الدراسة؟" is a deferral rule but gets the term-2 start date: متى + الدراسة alone must not route to the calendar unless the question asks when study starts or ends (تبدأ/بداية/تنتهي/نهاية). Add each sentence as a test, Developer sub-agent, full backend suite, commit locally on feat/streaming, no push. Append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 35
+
+The gateway's local-embedding-model now returns 768 dims but the ref-01 index has 1024, so dense and hybrid retrieval fail. Set dimensions = 768 in backend/config/embeddings.toml, re-embed ref-01 with backend/scripts/embed_chunks.py, and fix any test that assumes 1024. Then run eval/run_retrieval_eval.py in hybrid, dense and lexical modes plus the full backend suite, and report each mode's hit@1/3/5 and misses. Run no git command at all (no branch, commit or push); append this prompt to docs/prompts/prompts-log.md.

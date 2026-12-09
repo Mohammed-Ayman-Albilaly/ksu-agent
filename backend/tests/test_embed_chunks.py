@@ -212,7 +212,7 @@ def test_shipped_config_pins_the_embedding_model():
     assert config.base_url == "https://ai-gateway.seai-x.com/inference/v1"
     assert config.model == "local-embedding-model"
     assert config.api_key_env == "LLM_API_KEY"
-    assert config.dimensions == 1024
+    assert config.dimensions == 768
     assert config.max_input_tokens == 8192
     assert config.price_per_1m_tokens == 0.0
     assert config.send_dimensions is False
