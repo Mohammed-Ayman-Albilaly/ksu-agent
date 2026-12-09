@@ -200,3 +200,7 @@ Two calendar routing bugs I found live (same in /chat and /chat/stream): (1) "م
 ## Prompt 35
 
 The gateway's local-embedding-model now returns 768 dims but the ref-01 index has 1024, so dense and hybrid retrieval fail. Set dimensions = 768 in backend/config/embeddings.toml, re-embed ref-01 with backend/scripts/embed_chunks.py, and fix any test that assumes 1024. Then run eval/run_retrieval_eval.py in hybrid, dense and lexical modes plus the full backend suite, and report each mode's hit@1/3/5 and misses. Run no git command at all (no branch, commit or push); append this prompt to docs/prompts/prompts-log.md.
+
+## Prompt 36
+
+Step 2 of moving the vector index to Supabase Postgres (pgvector 0.8.2 already enabled; DATABASE_URL in .env uses the Session pooler). Add backend/db/001_chunks.sql: table chunks with the fields of data/processed/chunks/ref-01.jsonl plus embedding vector(768) (must equal dimensions in embeddings.toml) and unique(source_id, chunk_index); table index_meta keyed by source_id with the fields of ref-01.index.json; enable RLS on both; idempotent (if not exists). Add backend/scripts/apply_schema.py that applies it with psycopg from DATABASE_URL and never prints the URL; add psycopg[binary] to requirements.txt (install it in venv) and an empty DATABASE_URL= to .env.example. Do not load data or change retrieval yet; tests must stay offline. Apply it once, show both tables are empty and RLS is on, run the full backend suite. Run no git command; append this prompt to docs/prompts/prompts-log.md.
