@@ -71,6 +71,10 @@ from embed_chunks import (
 # retrieve.load_index's own, reused here rather than re-implemented.
 from retrieve import load_index as read_verified_index
 
+# The pgvector text form is the reader's, reused here so a vector written by this
+# script and a vector sent as a query are formatted by one function.
+from postgres_index import parse_vector, vector_literal
+
 # The fields of one line of <id>.jsonl that public.chunks requires. article_number is
 # absent on an annex, and part/parts are 1 for a chunk that was never split.
 REQUIRED_RECORD_FIELDS = (
@@ -390,32 +394,6 @@ def meta_params(
         float(metadata["estimated_cost_usd"]),
         str(metadata["created_at"]),
     )
-
-
-def vector_literal(vector: np.ndarray) -> str:
-    """One vector in pgvector's text form: ``[0.1,-0.25,...]``.
-
-    Every value is written as the shortest decimal that reads back as the same
-    float32, so a stored vector is the npz row exactly and not an approximation
-    of it.
-    """
-    values = np.asarray(vector, dtype=np.float32).ravel()
-    if values.size == 0:
-        raise ValueError("a vector must have at least one value")
-    if not np.all(np.isfinite(values)):
-        raise ValueError("a vector holds a value that is not finite")
-    return "[" + ",".join(repr(float(value)) for value in values) + "]"
-
-
-def parse_vector(text: str) -> np.ndarray:
-    """The float32 vector in a pgvector text form."""
-    body = str(text).strip()
-    if not (body.startswith("[") and body.endswith("]")):
-        raise ValueError(f"{body[:40]!r} is not a vector")
-    inner = body[1:-1].strip()
-    if not inner:
-        raise ValueError("a vector must have at least one value")
-    return np.array([float(value) for value in inner.split(",")], dtype=np.float32)
 
 
 def max_abs_difference(stored: np.ndarray, expected: np.ndarray) -> float:

@@ -42,7 +42,29 @@ python eval/run_retrieval_eval.py --source-id ref-01 --mode hybrid
 chunk texts, same NFKC + tatweel cleaning, Arabic stopwords ignored) or `hybrid`
 (the two rankings fused with Reciprocal Rank Fusion, k=60). `hybrid` is the default
 and what `answer.py` retrieves with; `lexical` never calls the embedding provider,
-so it works without a key. The eval prints hit@1, hit@3 and hit@5 for the mode it ran.
+so it works without a key. The eval prints hit@1, hit@3 and hit@5 for the mode it ran,
+plus the median time per question.
+
+### Where the index is read from
+
+`INDEX_BACKEND` in `.env` picks the index, and both values are ranked by the same
+code, so a hybrid ranking does not depend on where it was read:
+
+* `npz` (the default) — `data/processed/index/<id>.npz` and
+  `data/processed/chunks/<id>.jsonl`, written by `embed_chunks.py`.
+* `postgres` — `public.chunks` and `public.index_meta`, written by
+  `load_index.py`. The dense ranking is one SQL statement over every chunk
+  (`embedding <=> %s::vector`, pgvector's cosine distance), BM25 is built from the
+  texts the database returns, and the process opens one connection, kept for every
+  later question.
+
+```bash
+python backend/scripts/retrieve.py --source-id ref-01 --query "..." --backend postgres
+python eval/run_retrieval_eval.py --source-id ref-01 --backend postgres
+```
+
+Both backends refuse an index whose model, dimensions or vector count disagree with
+`config/embeddings.toml`. `--backend` overrides the setting; the tests stay on npz.
 
 ## Answering
 

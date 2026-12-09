@@ -274,7 +274,12 @@ def get_config() -> answer.ChatConfig:
 
 @lru_cache
 def get_retriever() -> answer.Retriever:
-    """The retriever for the configured source; the index loads on first use."""
+    """The retriever for the configured source; the index loads on first use.
+
+    Which index it reads — the npz files or Postgres — is the INDEX_BACKEND
+    setting, resolved by retrieve.make_searcher, and the postgres backend opens one
+    connection for the process and keeps it.
+    """
     return answer.make_searcher(get_config().source_id)
 
 
