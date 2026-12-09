@@ -13,5 +13,7 @@ openai==2.54.0
 langchain-core==1.8.4
 langchain-openai==1.8.5
 pymupdf==2.1
+# Postgres driver for the vector index (backend/scripts/apply_schema.py).
+psycopg[binary]==3.3.10
 tiktoken==0.13.0
 tzdata==2025.2
