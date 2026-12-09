@@ -29,7 +29,7 @@ def embed_config(**overrides):
     values = {
         "provider": "gateway",
         "model": "local-embedding-model",
-        "dimensions": 1024,
+        "dimensions": 768,
         "max_input_tokens": 8192,
         "price_per_1m_tokens": 0.0,
         "tokenizer": "cl100k_base",
@@ -119,7 +119,7 @@ def test_embed_sends_no_dimensions_by_default():
 def test_embed_sends_the_dimensions_when_the_config_asks():
     kwargs = gateway.embed_kwargs(embed_config(send_dimensions=True))
 
-    assert kwargs["dimensions"] == 1024
+    assert kwargs["dimensions"] == 768
 
 
 def test_the_config_less_call_shape_still_works_from_embed_chunks(tmp_path):
