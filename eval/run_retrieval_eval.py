@@ -13,18 +13,27 @@ top k chunks; its rank is the position of the first one found.
 fusion of the two) — exactly as retrieve.py does, so the same golden set can be
 compared across the three rankers.
 
+``--backend`` selects the index the questions are answered from — the npz files or
+Postgres — again exactly as retrieve.py does, and defaults to the INDEX_BACKEND
+setting, so the same golden set can be compared across the two indexes. A run also
+reports the median time per question, which is the number the backend is chosen
+for: the ranks say whether the answers agree, the median says what the index costs.
+
 The scoring functions take the search as a callable, so the tests run offline
-with a fake retriever and never touch the embedding provider.
+with a fake retriever and never touch the embedding provider or the database.
 
 Usage:
     python eval/run_retrieval_eval.py --source-id ref-01 --mode hybrid
+    python eval/run_retrieval_eval.py --source-id ref-01 --backend postgres
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
@@ -54,11 +63,12 @@ class Question:
 
 @dataclass(frozen=True)
 class Row:
-    """The outcome for one question."""
+    """The outcome for one question, and what the search cost."""
 
     question: Question
     rank: int | None
     top_articles: tuple[int | None, ...]
+    elapsed_ms: float = 0.0
 
     @property
     def hit_at_5(self) -> bool:
@@ -118,15 +128,22 @@ def evaluate(
     *,
     k: int = DEFAULT_K,
 ) -> list[Row]:
-    """Run every question through ``search(question, k)`` and record its rank."""
+    """Run every question through ``search(question, k)`` and record its rank.
+
+    Only the search itself is timed, so the median the run reports is the cost of
+    one question and not the one-time load of the index.
+    """
     rows: list[Row] = []
     for question in questions:
+        started = time.perf_counter()
         results = list(search(question.question, k))
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
         rows.append(
             Row(
                 question=question,
                 rank=rank_of_expected(results, question.expected_articles),
                 top_articles=tuple(result.article_number for result in results),
+                elapsed_ms=elapsed_ms,
             )
         )
     return rows
@@ -145,39 +162,62 @@ def summarize(rows: Sequence[Row]) -> dict[str, float]:
     return {f"hit@{k}": hit_rate(rows, k) for k in HIT_THRESHOLDS}
 
 
-def misses(rows: Sequence[Row], k: int = DEFAULT_K) -> list[Row]:
+def misses(rows: Sequence[Row], k: int = DEFAULT_K):
     """Questions whose expected article is not in the top ``k``."""
     return [row for row in rows if row.rank is None or row.rank > k]
+
+
+def median_ms(rows: Sequence[Row]) -> float:
+    """The median time per question, in milliseconds; 0.0 for an empty run."""
+    if not rows:
+        return 0.0
+    return statistics.median(row.elapsed_ms for row in rows)
 
 
 def make_search(
     source_id: str,
     *,
     mode: str = retrieve.DEFAULT_MODE,
+    backend: str | None = None,
     config_path: Path = retrieve.DEFAULT_CONFIG,
     chunks_dir: Path = retrieve.DEFAULT_CHUNKS_DIR,
     index_dir: Path = retrieve.DEFAULT_INDEX_DIR,
+    env_file: Path | None = None,
+    dsn: str | None = None,
+    connect_fn=None,
     client=None,
 ) -> Callable[[str, int], list]:
-    """Load the index once and return ``search(question, k)`` for one mode."""
+    """Load the index once and return ``search(question, k)`` for one mode.
+
+    The index is loaded through retrieve.load_source_index, so this script
+    measures whichever backend it is asked for — the npz files or Postgres — with
+    the same ranking code the API runs.
+    """
     retrieve.check_mode(mode)
     config = retrieve.load_config(config_path)
-    vectors, chunks, _metadata = retrieve.load_index(
-        source_id, config, chunks_dir=chunks_dir, index_dir=index_dir
+    index = retrieve.load_source_index(
+        source_id,
+        config,
+        backend=backend,
+        chunks_dir=chunks_dir,
+        index_dir=index_dir,
+        env_file=env_file,
+        dsn=dsn,
+        connect_fn=connect_fn,
     )
-    bm25 = retrieve.build_bm25_index(chunks)
+    bm25 = retrieve.build_bm25_index(index.chunks)
 
     # Lexical search never calls the embedding provider, so it must not need a key.
     needs_embeddings = mode in (retrieve.MODE_DENSE, retrieve.MODE_HYBRID)
     client = client or (retrieve.make_client(config) if needs_embeddings else None)
     tokenizer = retrieve.make_tokenizer(config) if needs_embeddings else None
 
-    def search(question: str, k: int = DEFAULT_K) -> list:
+    def search(question: str, k: int = DEFAULT_K):
         return retrieve.search_chunks(
             question,
-            vectors=vectors,
-            chunks=chunks,
+            chunks=index.chunks,
             bm25=bm25,
+            dense=index.dense,
             mode=mode,
             config=config,
             client=client,
@@ -188,8 +228,14 @@ def make_search(
     return search
 
 
-def report(rows: Sequence[Row], k: int = DEFAULT_K, *, mode: str | None = None) -> None:
-    """Print one line per question, the hit rates and the misses."""
+def report(
+    rows: Sequence[Row],
+    k: int = DEFAULT_K,
+    *,
+    mode: str | None = None,
+    backend: str | None = None,
+) -> None:
+    """Print one line per question, the hit rates, the misses and the median."""
     for row in rows:
         rank = str(row.rank) if row.rank is not None else "-"
         top = ", ".join(str(article) for article in row.top_articles)
@@ -200,7 +246,10 @@ def report(rows: Sequence[Row], k: int = DEFAULT_K, *, mode: str | None = None) 
     label = f" ({len(rows)} questions, k={k}"
     if mode:
         label += f", mode={mode}"
+    if backend:
+        label += f", backend={backend}"
     print(f"\n{line}{label})")
+    print(f"median {median_ms(rows):.1f} ms per question")
 
     missed = misses(rows, k)
     if missed:
@@ -229,6 +278,15 @@ def main(argv: list[str] | None = None) -> int:
         choices=retrieve.MODES,
         default=retrieve.DEFAULT_MODE,
         help=f"ranking to measure (default: {retrieve.DEFAULT_MODE})",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=retrieve.BACKENDS,
+        default=None,
+        help=(
+            f"index to read (default: {retrieve.BACKEND_ENV} from .env, else "
+            f"{retrieve.DEFAULT_BACKEND})"
+        ),
     )
     parser.add_argument(
         "--k",
@@ -261,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
         search = make_search(
             args.source_id,
             mode=args.mode,
+            backend=args.backend,
             config_path=args.config,
             chunks_dir=args.chunks_dir,
             index_dir=args.index_dir,
@@ -270,7 +329,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    report(rows, args.k, mode=args.mode)
+    report(
+        rows,
+        args.k,
+        mode=args.mode,
+        backend=args.backend or retrieve.index_backend(),
+    )
     return 0
 
 

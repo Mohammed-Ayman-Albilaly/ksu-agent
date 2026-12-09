@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Retrieve the chunks most similar to a query from one source's index.
 
-The vectors come from embed_chunks.py (data/processed/index/<id>.npz) and the
-chunks from chunk_source.py (data/processed/chunks/<id>.jsonl). The query is
-cleaned with parse_source.clean_text — the same NFKC + tatweel removal applied
-to the source text before it was chunked — then embedded with the model pinned
-in backend/config/embeddings.toml, so the query and the chunks live in one
-vector space. Embeddings from different models are never compared.
+The index is read from one of two backends, selected by INDEX_BACKEND in the
+repo-root .env (``npz`` or ``postgres``, default ``npz``):
+
+* ``npz``      — the files embed_chunks.py and chunk_source.py write:
+  data/processed/index/<id>.npz and data/processed/chunks/<id>.jsonl.
+* ``postgres`` — the tables public.chunks and public.index_meta, written by
+  load_index.py, read through postgres_index.py.
+
+Both backends end in the same place: a list of Chunk, a BM25 index built from
+their texts, and a dense scorer that gives one similarity per chunk. The query is
+cleaned with parse_source.clean_text — the same NFKC + tatweel removal applied to
+the source text before it was chunked — then embedded with the model pinned in
+backend/config/embeddings.toml, so the query and the chunks live in one vector
+space. Embeddings from different models are never compared, and both backends refuse
+an index whose model, dimensions or vector count disagree with the config.
 
 Three modes are available, selected with --mode:
 
@@ -22,6 +31,7 @@ not a cosine similarity, so scores are only comparable within one mode.
 
 Usage:
     python backend/scripts/retrieve.py --source-id ref-01 --query "..." --k 5
+    python backend/scripts/retrieve.py --source-id ref-01 --query "..." --backend postgres
 """
 
 from __future__ import annotations
@@ -29,13 +39,16 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, Sequence
 
 import numpy as np
 
+import postgres_index
 from embed_chunks import (
     DEFAULT_CHUNKS_DIR,
     DEFAULT_CONFIG,
@@ -46,12 +59,24 @@ from embed_chunks import (
     make_client,
     make_tokenizer,
 )
-from fetch_sources import sha256_file
+from fetch_sources import REPO_ROOT, sha256_file
+from gateway import load_env_file
 from parse_source import clean_text
 
 VECTOR_KEY = "vectors"
 DEFAULT_K = 5
 SNIPPET_CHARS = 200
+
+# Which index the pipeline reads, from INDEX_BACKEND in the repo-root .env: the
+# files under data/processed (npz) or the tables load_index.py filled (postgres).
+# The default is npz, so a machine that never set the variable reads what it always
+# read, and switching backends is a .env change and not a code change.
+BACKEND_ENV = "INDEX_BACKEND"
+BACKEND_NPZ = "npz"
+BACKEND_POSTGRES = "postgres"
+BACKENDS = (BACKEND_NPZ, BACKEND_POSTGRES)
+DEFAULT_BACKEND = BACKEND_NPZ
+DEFAULT_ENV_FILE = REPO_ROOT / ".env"
 
 MODE_DENSE = "dense"
 MODE_LEXICAL = "lexical"
@@ -414,6 +439,124 @@ def load_index(
     return vectors, chunks, metadata
 
 
+@dataclass(frozen=True)
+class LoadedIndex:
+    """One source's index as the configured backend holds it.
+
+    ``dense`` is what a query is ranked by, so a caller never sees which
+    backend it came from: the npz backend closes over its vector matrix, the
+    postgres backend over the connection and the source. ``metadata`` is the
+    sidecar for npz and the index_meta row for postgres, with the fields both
+    hold.
+    """
+
+    backend: str
+    chunks: list[Chunk]
+    metadata: dict
+    dense: DenseScorer
+
+
+def chunk_from_row(row) -> Chunk:
+    """One public.chunks row as a Chunk, with its position as the index.
+
+    The row's position is the chunk_index, which is the row of the npz the loader
+    read, so a citation names the same article in both backends.
+    """
+    if not str(row.text).strip():
+        raise ValueError(f"chunk {row.chunk_index} in public.chunks has no text")
+    return Chunk(
+        index=int(row.chunk_index),
+        article_number=row.article_number,
+        heading=row.heading,
+        text=row.text,
+        title=row.title,
+        url=row.url,
+        part=row.part,
+        parts=row.parts,
+    )
+
+
+def load_postgres_index(
+    source_id: str,
+    config: EmbeddingConfig,
+    *,
+    dsn: str | None = None,
+    connect_fn=None,
+) -> LoadedIndex:
+    """Load one source's chunks, index_meta and dense ranking from Postgres.
+
+    The checks are load_index's, minus the one that needs a chunk file: the
+    model must be the pinned one, the sidecar's dimensions must be the
+    configured length, and its vector_count must be the number of chunk rows. The
+    chunk file's sha256 cannot be compared here, because the database holds no
+    copy of the file: load_index.py checked it when it loaded the rows.
+    """
+    index = postgres_index.load_source(source_id, dsn=dsn, connect_fn=connect_fn)
+
+    if index.meta.model != config.model:
+        raise ValueError(
+            f"index_meta for {source_id} was built with model "
+            f"{index.meta.model!r}; {DEFAULT_CONFIG.name} pins "
+            f"{config.model!r}. Re-embed the source instead of mixing vectors "
+            f"from two models."
+        )
+    if index.meta.dimensions != config.dimensions:
+        raise ValueError(
+            f"index_meta for {source_id} holds {index.meta.dimensions} "
+            f"dimensions; config expects {config.dimensions} dimensions"
+        )
+    if index.meta.vector_count != len(index.chunks):
+        raise ValueError(
+            f"index_meta for {source_id} claims {index.meta.vector_count} "
+            f"vectors but public.chunks has {len(index.chunks)} rows; re-run "
+            f"load_index.py"
+        )
+
+    chunks = [chunk_from_row(row) for row in index.chunks]
+    return LoadedIndex(
+        backend=BACKEND_POSTGRES,
+        chunks=chunks,
+        metadata=index.meta.as_metadata(),
+        dense=postgres_index.dense_scorer(
+            source_id, len(chunks), dsn=dsn, connect_fn=connect_fn
+        ),
+    )
+
+
+def load_source_index(
+    source_id: str,
+    config: EmbeddingConfig,
+    *,
+    backend: str | None = None,
+    chunks_dir: Path = DEFAULT_CHUNKS_DIR,
+    index_dir: Path = DEFAULT_INDEX_DIR,
+    env_file: Path | None = None,
+    dsn: str | None = None,
+    connect_fn=None,
+) -> LoadedIndex:
+    """Load one source's index from the configured backend.
+
+    ``backend`` names the backend explicitly; when it is None the setting in .env
+    decides. Both branches return the same shape, so retrieve.py, the eval scripts
+    and the API rank the same way whichever index they read.
+    """
+    backend = check_backend(backend or index_backend(env_file))
+    if backend == BACKEND_POSTGRES:
+        return load_postgres_index(
+            source_id, config, dsn=dsn, connect_fn=connect_fn
+        )
+
+    vectors, chunks, metadata = load_index(
+        source_id, config, chunks_dir=chunks_dir, index_dir=index_dir
+    )
+    return LoadedIndex(
+        backend=backend,
+        chunks=chunks,
+        metadata=metadata,
+        dense=vector_scorer(vectors),
+    )
+
+
 def embed_query(
     query: str,
     config: EmbeddingConfig,
@@ -460,6 +603,20 @@ def cosine_scores(vectors: np.ndarray, query_vector: np.ndarray) -> np.ndarray:
     return (vectors @ query_vector) / (index_norms * query_norm)
 
 
+# One similarity per chunk, in chunk order, for a query vector. The npz backend
+# closes over its matrix; the postgres backend over its connection and the source.
+DenseScorer = Callable[[np.ndarray], np.ndarray]
+
+
+def vector_scorer(vectors: np.ndarray) -> DenseScorer:
+    """The dense scorer of an in-memory vector matrix: cosine to the query."""
+
+    def scores(query_vector: np.ndarray) -> np.ndarray:
+        return cosine_scores(vectors, query_vector)
+
+    return scores
+
+
 def rank(scores: np.ndarray, chunks: list[Chunk], k: int) -> list[SearchResult]:
     """The ``k`` highest scores, highest first, as SearchResults."""
     if k < 1:
@@ -483,12 +640,40 @@ def check_mode(mode: str) -> str:
     return mode
 
 
+def check_backend(backend: str) -> str:
+    """The index backend, or a ValueError naming the ones that exist."""
+    if backend not in BACKENDS:
+        raise ValueError(
+            f"unknown index backend {backend!r}; choose from "
+            f"{', '.join(BACKENDS)}"
+        )
+    return backend
+
+
+def index_backend(env_file: Path | None = None) -> str:
+    """The configured index backend: INDEX_BACKEND from .env, then the environment.
+
+    An unset or empty variable means DEFAULT_BACKEND, so nothing changes on a
+    machine that never chose one. Anything but the two names is an error rather
+    than a silent fallback, because a typo would otherwise read the files while
+    the operator believes the database is being read.
+    """
+    env_file = Path(DEFAULT_ENV_FILE if env_file is None else env_file)
+    value = (
+        load_env_file(env_file).get(BACKEND_ENV)
+        or os.environ.get(BACKEND_ENV, "")
+    ).strip().lower()
+    if not value:
+        return DEFAULT_BACKEND
+    return check_backend(value)
+
+
 def search_chunks(
     query: str,
     *,
-    vectors: np.ndarray,
     chunks: list[Chunk],
     bm25: BM25Index,
+    dense: DenseScorer,
     mode: str = DEFAULT_MODE,
     config: EmbeddingConfig | None = None,
     client=None,
@@ -496,6 +681,12 @@ def search_chunks(
     k: int = DEFAULT_K,
 ) -> list[SearchResult]:
     """Rank one source's chunks for ``query`` in the requested mode.
+
+    ``dense`` scores every chunk for the query vector and is the one step that
+    differs between the backends: the npz backend computes cosine over its matrix,
+    the postgres backend lets the database rank with pgvector. Everything after it —
+    the ordering, the RRF fusion, the reported scores — is the same code, so a
+    hybrid ranking cannot drift between the two.
 
     ``dense`` and ``hybrid`` embed the query, so they need the embedding config, a
     client and a tokenizer; ``lexical`` needs none of them and never calls the
@@ -505,8 +696,6 @@ def search_chunks(
     check_mode(mode)
     if k < 1:
         raise ValueError("k must be at least 1")
-    if len(vectors) != len(chunks):
-        raise ValueError("vectors must have one row per chunk")
 
     dense_scores: np.ndarray | None = None
     lexical_scores: np.ndarray | None = None
@@ -519,7 +708,9 @@ def search_chunks(
         _normalized, query_vector = embed_query(
             query, config, client, tokenizer=tokenizer
         )
-        dense_scores = cosine_scores(vectors, query_vector)
+        dense_scores = dense(query_vector)
+        if len(dense_scores) != len(chunks):
+            raise ValueError("the dense scores must have one entry per chunk")
 
     if mode in (MODE_LEXICAL, MODE_HYBRID):
         if not tokenize(query):
@@ -545,19 +736,35 @@ def retrieve(
     *,
     k: int = DEFAULT_K,
     mode: str = DEFAULT_MODE,
+    backend: str | None = None,
     config_path: Path = DEFAULT_CONFIG,
     chunks_dir: Path = DEFAULT_CHUNKS_DIR,
     index_dir: Path = DEFAULT_INDEX_DIR,
+    env_file: Path | None = None,
+    dsn: str | None = None,
+    connect_fn=None,
     client=None,
     tokenizer=None,
 ) -> list[SearchResult]:
-    """Search one source's index for ``query`` and return the top ``k`` chunks."""
+    """Search one source's index for ``query`` and return the top ``k`` chunks.
+
+    ``backend`` overrides the INDEX_BACKEND setting; when it is None the setting
+    decides. ``dsn`` and ``connect_fn`` are the postgres backend's seam, and are
+    ignored by the npz backend.
+    """
     check_mode(mode)
     config = load_config(config_path)
-    vectors, chunks, _metadata = load_index(
-        source_id, config, chunks_dir=chunks_dir, index_dir=index_dir
+    index = load_source_index(
+        source_id,
+        config,
+        backend=backend,
+        chunks_dir=chunks_dir,
+        index_dir=index_dir,
+        env_file=env_file,
+        dsn=dsn,
+        connect_fn=connect_fn,
     )
-    bm25 = build_bm25_index(chunks)
+    bm25 = build_bm25_index(index.chunks)
 
     needs_embeddings = mode in (MODE_DENSE, MODE_HYBRID)
     client = client or (make_client(config) if needs_embeddings else None)
@@ -566,9 +773,9 @@ def retrieve(
 
     return search_chunks(
         query,
-        vectors=vectors,
-        chunks=chunks,
+        chunks=index.chunks,
         bm25=bm25,
+        dense=index.dense,
         mode=mode,
         config=config,
         client=client,
@@ -581,24 +788,36 @@ def make_searcher(
     source_id: str,
     *,
     mode: str = DEFAULT_MODE,
+    backend: str | None = None,
     config_path: Path = DEFAULT_CONFIG,
     chunks_dir: Path = DEFAULT_CHUNKS_DIR,
     index_dir: Path = DEFAULT_INDEX_DIR,
+    env_file: Path | None = None,
+    dsn: str | None = None,
+    connect_fn=None,
     client=None,
     tokenizer=None,
 ):
     """Load one source's index once and return ``search(query, k)``.
 
-    The index and the BM25 statistics are read on the first call and kept in
-    memory, so a long-running caller (the API) pays the load cost once instead of
-    per question.
+    The index, the BM25 statistics and — on the postgres backend — the
+    connection are read on the first call and kept, so a long-running caller (the
+    API) pays the load cost once instead of per question, and one connection
+    serves every question of the process.
     """
     check_mode(mode)
     config = load_config(config_path)
-    vectors, chunks, _metadata = load_index(
-        source_id, config, chunks_dir=chunks_dir, index_dir=index_dir
+    index = load_source_index(
+        source_id,
+        config,
+        backend=backend,
+        chunks_dir=chunks_dir,
+        index_dir=index_dir,
+        env_file=env_file,
+        dsn=dsn,
+        connect_fn=connect_fn,
     )
-    bm25 = build_bm25_index(chunks)
+    bm25 = build_bm25_index(index.chunks)
 
     needs_embeddings = mode in (MODE_DENSE, MODE_HYBRID)
     client = client or (make_client(config) if needs_embeddings else None)
@@ -609,9 +828,9 @@ def make_searcher(
     def search(query: str, k: int = DEFAULT_K) -> list[SearchResult]:
         return search_chunks(
             query,
-            vectors=vectors,
-            chunks=chunks,
+            chunks=index.chunks,
             bm25=bm25,
+            dense=index.dense,
             mode=mode,
             config=config,
             client=client,
@@ -637,6 +856,15 @@ def main(argv: list[str] | None = None) -> int:
         choices=MODES,
         default=DEFAULT_MODE,
         help=f"ranking to use (default: {DEFAULT_MODE})",
+    )
+    parser.add_argument(
+        "--backend",
+        choices=BACKENDS,
+        default=None,
+        help=(
+            f"index to read (default: {BACKEND_ENV} from .env, else "
+            f"{DEFAULT_BACKEND})"
+        ),
     )
     parser.add_argument(
         "--k",
@@ -670,6 +898,7 @@ def main(argv: list[str] | None = None) -> int:
             args.query,
             k=args.k,
             mode=args.mode,
+            backend=args.backend,
             config_path=args.config,
             chunks_dir=args.chunks_dir,
             index_dir=args.index_dir,
