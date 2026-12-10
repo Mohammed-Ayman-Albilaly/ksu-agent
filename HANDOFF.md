@@ -1,6 +1,8 @@
 # Handoff — KSU Agent
 
-State at 2026-11-24. Everything below is committed and merged to `main` unless it says otherwise.
+State at 2026-11-24, with the status table updated on 2026-12-10. Everything below is committed and merged to `main` unless it says otherwise.
+
+The project rules now live in `AGENTS.md`; requirements, decisions and risks are in `docs/traceability.md`, `docs/adr/` and `docs/risk-register.md`.
 
 ## Where the project stands
 
@@ -17,11 +19,12 @@ half (Phase 3, writing to Edugate) has not started.
 | Frontend chat, consent card, citations, i18n | done |
 | Chat memory (last 6 turns, server stores none) | done |
 | Saudi dialect for the explanation, formal for the quote | done |
-| Study plans as tables (SWE, CE) | done, not yet wired to chat |
-| Streaming the answer as it arrives | **not started** |
-| Academic calendar | **not started** |
+| Study plans as tables (SWE, CE) | done, wired to chat |
+| Streaming the answer as it arrives | done (PR #32) |
+| Academic calendar | done |
 | Phase 3 — writing to Edugate | **not started** |
-| Reranker (SD-16), pgvector (SD-17), CI, Docker | open |
+| pgvector on Supabase (SD-17) | done (PRs #34–#36, ADR 0003) |
+| Reranker (SD-16), CI, Docker | open |
 
 Verified now: `pytest backend/tests/` 795 passed, `vitest run` 43 passed, `tsc --noEmit` clean,
 `run_retrieval_eval.py` hit@1 0.70 / hit@3 0.80 / hit@5 0.80, `run_answer_eval.py` 8/11 and 8/10.
@@ -29,7 +32,7 @@ Verified now: `pytest backend/tests/` 795 passed, `vitest run` 43 passed, `tsc -
 ## Decisions already made, do not re-litigate
 
 - The gateway is `https://ai-gateway.seai-x.com/inference/v1`, model `DeepSeek-V4.1-Flash` pinned by
-  name (never the `PRIMARY_MODEL` alias), embedder `local-embedding-model` at 1024 dimensions.
+  name (never the `PRIMARY_MODEL` alias), embedder `local-embedding-model` at 768 dimensions (1024 until 2026-12-09, see ADR 0002).
 - `json_object`, never `json_schema`: the gateway does not offer structured output.
 - `reasoning_effort: none` on every call, or latency doubles.
 - The corpus stays **Arabic**. A stronger embedder moved hit@1 from 0.60 to 0.70 with the corpus
