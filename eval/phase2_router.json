@@ -488,6 +488,30 @@
     "note": "The English final exam question."
   },
   {
+    "id": "tool-final-exams-04",
+    "lang": "ar",
+    "dialect": "hijazi",
+    "question": "متى الفاينل حقي؟",
+    "expected": { "kind": "tool", "tools": ["get_final_exams"] },
+    "note": "The date of the student's own exam: حقي is what makes it theirs."
+  },
+  {
+    "id": "tool-final-exams-05",
+    "lang": "ar",
+    "dialect": "hijazi",
+    "question": "وين قاعة الفاينل؟",
+    "expected": { "kind": "tool", "tools": ["get_final_exams"] },
+    "note": "The room, which only the exam page holds."
+  },
+  {
+    "id": "tool-final-exams-06",
+    "lang": "ar",
+    "dialect": "hijazi",
+    "question": "متى موعد الفاينل حق 483؟",
+    "expected": { "kind": "tool", "tools": ["get_final_exams"] },
+    "note": "The exam's time for one course."
+  },
+  {
     "id": "tool-absences-01",
     "lang": "ar",
     "dialect": "msa",
@@ -783,6 +807,30 @@
     "question": "What is the policy for late assignment submissions?",
     "expected": { "kind": "regulation", "tools": [] },
     "note": "A policy, not the student's due items."
+  },
+  {
+    "id": "reg-22",
+    "lang": "ar",
+    "dialect": "hijazi",
+    "question": "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟",
+    "expected": { "kind": "regulation", "tools": [] },
+    "note": "TRAP: the alternative exam (article 32), not the student's own exam page."
+  },
+  {
+    "id": "reg-23",
+    "lang": "ar",
+    "dialect": "hijazi",
+    "question": "وش يصير لو غبت عن الفاينل بدون عذر؟",
+    "expected": { "kind": "regulation", "tools": [] },
+    "note": "TRAP: the absence rule, not the student's own exam page."
+  },
+  {
+    "id": "reg-24",
+    "lang": "ar",
+    "dialect": "msa",
+    "question": "هل ينحرم الطالب من الفاينل اذا زاد غيابه؟",
+    "expected": { "kind": "regulation", "tools": [] },
+    "note": "TRAP: deprivation, not the student's own exam page."
   },
   {
     "id": "trap-01",

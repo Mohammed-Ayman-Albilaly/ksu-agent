@@ -38,6 +38,9 @@ CALENDAR_QUESTIONS = (
     # The summer term is «الصيفي» in the table and «الصيف» to a student.
     "متى بداية الصيفي",
     "متى بداية الصيف",
+    # The colloquial name for the exam is a topic, not a date word: beside «متى» it
+    # asks for a date the table carries.
+    "متى الفاينل؟",
     # «بكرة» and «غدا» ask about tomorrow, which is a date too.
     "هل بكرة دوام",
     "هل غدا دوام",
@@ -62,6 +65,11 @@ NOT_CALENDAR = (
     "متى يتم فصل الطالب من الجامعة؟",
     # «الدراسة» alone is a rule's word, not a date: this is a deferral question.
     "متى أقدر أؤجل الدراسة؟",
+    # The exam is a topic, not a date word: these ask for the rule behind the exam
+    # — an alternative exam, an absence, deprivation — and the table holds no rule.
+    "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟",
+    "وش يصير لو غبت عن الفاينل بدون عذر؟",
+    "هل ينحرم الطالب من الفاينل اذا زاد غيابه؟",
 )
 
 
