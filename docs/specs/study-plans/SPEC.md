@@ -6,8 +6,8 @@ Requirements: US-03, US-04. Decision: ADR 0005 (SD-19).
 
 ## Goal
 
-Answer questions about the Software Engineering (SWE) and Computer Engineering (CE)
-study plans (levels, courses, credit hours, prerequisites, electives, totals) exactly as
+Answer questions about the CCIS study plans (Software Engineering, Computer Engineering,
+Computer Science, Information Systems, and the three Information Technology tracks) (levels, courses, credit hours, prerequisites, electives, totals) exactly as
 the plan table states them, with no model call.
 
 ## Acceptance criteria (Given–When–Then)
@@ -21,13 +21,13 @@ the plan table states them, with no model call.
 
 ## Constraints
 
-- Answers are built in code from `data/processed/plans/<id>.json`; the model is never called for a plan answer.
+- Answers are built in code from the CSV set in `data/incoming/` (tracked in git so a deployment has it); the model is never called for a plan answer.
 - Every answer names whose plan it is and its source, and warns when the source is not the university's own publication.
 - Latin digits and the word «ساعات», not «CH».
 
 ## Non-goals
 
-- Programmes other than SWE and CE.
+- Programmes outside CCIS.
 - Checking a student's own progress against the plan (that is `get_plan_progress`, a student-data tool).
 - Suggesting the closest course code for an unknown code (US-04 AC-03), not built.
 
@@ -55,15 +55,15 @@ Output (from `plans_answer.py`, 2026-12-10):
 
 ## Plan
 
-Parse the hand-supplied CSV set into a table (`parse_plan.py`), validate the totals
+Read the hand-supplied CSV set in `data/incoming/` into a table and validate the totals
 (`plans.py`), answer from the table (`plans_answer.py`), route with `intent.detect_plan_route`.
 
 ## Source files in scope
 
-`backend/scripts/{fetch_plans,parse_plan,plans,plans_answer}.py`, `backend/config/plans.toml`,
+`backend/scripts/{plans,plans_answer}.py`, `data/incoming/*.csv`,
 `backend/app/intent.py::detect_plan_route`, `backend/app/main.py::_plan_answer`.
 
 ## Extensions
 
-- More programmes are another CSV set and another entry in `plans.toml`.
+- More programmes are another CSV file and another row in `data/incoming/plans-meta.csv`.
 - The table could move into Postgres beside the index (SD-17, SD-19).

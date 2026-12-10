@@ -2,8 +2,8 @@
 
 Phase 1 of KSU Agent is a cited RAG assistant for KSU CCIS undergraduates, built with DevAI Desktop.
 
-It answers from the study and examination regulation, the academic calendar and the SWE
-and CE study plans, and, with the student's consent, from the student's own Edugate and
+It answers from the study and examination regulation, the academic calendar and the CCIS
+study plans, and, with the student's consent, from the student's own Edugate and
 LMS pages read in their browser. How to run it: `backend/README.md`, `frontend/README.md`,
 `extension/README.md`.
 

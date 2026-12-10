@@ -10,7 +10,7 @@ also enforced by a test or a gate, named in the last column of the tables below.
 ## What the project is
 
 A cited assistant for KSU CCIS undergraduates. It answers from public KSU sources (the
-study and examination regulation, the academic calendar, two study plans) and, with the
+study and examination regulation, the academic calendar, the CCIS study plans) and, with the
 student's consent, from the student's own Edugate and LMS pages read in their browser.
 
 | Part | Where | Stack |
