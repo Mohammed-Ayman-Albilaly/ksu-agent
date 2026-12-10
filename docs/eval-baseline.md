@@ -14,7 +14,20 @@ a movement here is the model's or the embedder's, not the corpus's.
 | hit@5 | 0.80 | 0.80 |
 | missed at k=5 | q3, q5 | q3, q5 |
 
-The embedder moved hit@1 by +0.10 and held hit@3 and hit@5. The two questions
+On 2026-12-09 the gateway's `local-embedding-model` started returning 768 dimensions
+instead of 1024, and ref-01 was re-embedded (PR #33). Measured the same way, all three modes:
+
+| Metric | Hybrid, 768 | Dense, 768 | Lexical (BM25) |
+| :--- | :--- | :--- | :--- |
+| hit@1 | 0.60 | 0.50 | 0.30 |
+| hit@3 | 0.70 | 0.60 | 0.50 |
+| hit@5 | 0.80 | 0.80 | 0.50 |
+| missed at k=5 | q3, q5 | q5, q9 | q3, q4, q5, q6, q9 |
+
+The 768-dimension model is one hit lower than the 1024 one at hit@1 and hit@3; hit@5 is
+unchanged. The same numbers come from the `npz` index and from Postgres (ADR 0003).
+
+The 1024-dimension embedder had moved hit@1 by +0.10 and held hit@3 and hit@5. The two questions
 that miss at k=5 are the same two: their wording is dialect, and neither embedder
 finds the article the regulation words differently. That is a corpus and query-set
 limit, not an embedder one.
