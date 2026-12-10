@@ -218,6 +218,9 @@ def test_session_id_is_optional(api):
 HELD_OUT_TOOL_QUESTION = "كم مرة غبت في 434"
 HELD_OUT_REASON_QUESTION = "نظم لي أسبوعي"
 
+# The colloquial name for the final exam, inside a question about the rule behind it.
+FINAL_EXAM_RULE_QUESTION = "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟"
+
 
 def client_failing_once(content, error):
     """A fake whose first call (the classifier) raises and whose answer call works."""
@@ -287,6 +290,28 @@ def test_a_classifier_route_of_regulation_still_gets_an_answer(api):
 
     assert response.status_code == 200
     assert response.json()["type"] == "answer"
+    assert len(fake.calls) == 2
+
+
+def test_a_rule_question_about_the_exam_is_answered_from_the_regulation(api):
+    """The colloquial exam name names no page of the student's own.
+
+    «اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟» asks what article 32 says about an
+    alternative exam, so it takes the classifier's route and then the answer's: two calls, and no
+    read of the student's exam page.
+    """
+    client, fake = api(
+        content=[
+            json.dumps({"route": "regulation"}),
+            reply(True, "الاختبار البديل لمن غاب بعذر مقبول (المادة 32)."),
+        ]
+    )
+
+    response = client.post("/chat", json={"message": FINAL_EXAM_RULE_QUESTION})
+
+    assert response.status_code == 200
+    assert response.json()["type"] == "answer"
+    # The classifier's call, then the answer's.
     assert len(fake.calls) == 2
 
 

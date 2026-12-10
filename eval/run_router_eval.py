@@ -2,8 +2,9 @@
 """Measure the router on both question sets: the regex first, the classifier on a miss.
 
 `eval/phase2_router.json` is the set the regex patterns were written against, so the
-regex alone scores 101/101 on it and that number says nothing about a question it has
-never seen. `eval/phase2_router_heldout.json` is the check: 33 questions written apart
+regex alone scores it in full and that number says nothing about a question it has never
+seen. Three of its items are the rule questions the colloquial exam name used to steal: no
+pattern matches them, so the classifier routes them to the regulation. `eval/phase2_router_heldout.json` is the check: 33 questions written apart
 from the patterns, of which the regex recognises 22. The other 11 reach the fallback
 classifier in `backend/app/intent.py`.
 

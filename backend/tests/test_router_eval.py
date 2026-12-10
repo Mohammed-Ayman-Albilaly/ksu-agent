@@ -1,7 +1,7 @@
 """The router evaluation set — every question in eval/phase2_router.json must route.
 
 `test_tools.py` proves each pattern with a handful of sentences. This set is the breadth:
-101 questions a student would actually type, across MSA, Hijazi, Najdi, Gulf and English,
+107 questions a student would actually type, across MSA, Hijazi, Najdi, Gulf and English,
 each with the routing `/chat` promises for it. It is the specification the patterns are
 widened against, so a pattern that starts matching one of them wrongly, or stops matching
 one of them at all, fails here.

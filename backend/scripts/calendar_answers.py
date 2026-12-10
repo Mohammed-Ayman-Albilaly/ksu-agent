@@ -206,10 +206,13 @@ _PREFIXES = ("وال", "بال", "كال", "فال", "لل", "ال")
 
 # What a question names when it is about the calendar at all, which is what the route in
 # app.intent asks this module. It is the module's own vocabulary rather than the router's, so a
-# question cannot be routed here and then answered as if it were about something else.
+# question cannot be routed here and then answered as if it were about something else. An exam is a
+# topic below rather than a word here: «متى الفاينل؟» asks for a date, while «اذا غبت عن الفاينل
+# بعذر كيف أقدم على اختبار بديل؟» asks what the regulation says about an alternative exam, and the
+# table holds no rule.
 _CALENDAR_QUESTION = re.compile(
     r"(?:ال)?تقويم"
-    r"|(?:ال)?اختبارات\s*(?:ال)?نهائي[هة]|فاينل|final\s*exams?|\bfinals?\b"
+    r"|(?:ال)?اختبارات\s*(?:ال)?نهائي[هة]"
     r"|بداي[هة]\s*(?:ال)?دراس[هة]|بداي[هة]\s*(?:ال)?فصل|بداي[هة]\s*(?:ال)?ترم"
     r"|نهاي[هة]\s*(?:ال)?(?:دراس[هة]|فصل|ترم|اختبارات)"
     r"|(?:ال)?حذف\s*و\s*(?:ال)?اضاف[هة]"
@@ -233,7 +236,7 @@ _DATE_ASKING = re.compile(
 # their own below, because neither word is a date on its own.
 _CALENDAR_TOPIC = re.compile(
     r"(?:ال)?اجاز[هة]|(?:ال)?عطل[هة]|holiday|break"
-    r"|(?:ال)?اختبارات"
+    r"|(?:ال)?اختبارات|فاينل|final\s*exams?|\bfinals?\b"
     r"|عيد|صيف|صيفي|semester|term"
 )
 
