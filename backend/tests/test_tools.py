@@ -47,8 +47,11 @@ PERSONAL = {
     "get_final_exams": [
         "اختباراتي النهائية",
         "متى اختباراتي؟",
+        "متى اختباراتي النهائية؟",
         "وش اختباراتنا النهائية",
         "متى الفاينل؟",
+        "متى الفاينل حقي؟",
+        "وين قاعة الفاينل؟",
         "my final exams",
         "when is my final exam?",
     ],
@@ -123,6 +126,11 @@ REGULATION = [
     "كيف أسلم واجب في البلاك بورد؟",
     "ما هي سياسة تأخير تسليم الواجبات؟",
     "how do I submit an assignment?",
+    # الفاينل names the student's own exam page, so a question about the rule behind the exam
+    # is regulation: an absence, an excuse, an alternative exam, deprivation or passing.
+    "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟",
+    "وش يصير لو غبت عن الفاينل بدون عذر؟",
+    "هل ينحرم الطالب من الفاينل اذا زاد غيابه؟",
 ]
 
 
@@ -235,6 +243,52 @@ def test_a_factual_question_is_still_a_single_tool_reply():
 def test_a_general_regulation_question_is_not_a_request(message):
     """The rules about deprivation and graduation are regulation, not the student's data."""
     assert detect_personal_request(message) is None
+
+
+# "الفاينل" is the Hijazi name for the final exam page, but it names the exam and not whose
+# it is: on its own it said nothing about the student, so every question about the rule behind the
+# exam read that page and answered nothing. It routes to `get_final_exams` only as an exam to look
+# up — its date, its time, its room.
+OWN_FINAL_EXAM_QUESTIONS = [
+    "متى الفاينل؟",
+    "متى الفاينل حقي؟",
+    "وين قاعة الفاينل؟",
+    "متى موعد الفاينل؟",
+    "اي يوم الفاينل؟",
+    "متى الفاينل حق 483",
+    "الفاينل حقي",
+    "متى اختباراتي النهائية؟",
+]
+
+# The rule behind the exam, never the student's own exam page: the regulation answers these,
+# and the golden set's q2 (article 32, the alternative exam) is the first of them.
+FINAL_EXAM_RULE_QUESTIONS = [
+    "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟",
+    "وش يصير لو غبت عن الفاينل بدون عذر؟",
+    "هل ينحرم الطالب من الفاينل اذا زاد غيابه؟",
+    "كيف أقدم على الفاينل البديل؟",
+    "كيف أعوض الفاينل بعذر؟",
+    "وش يصير لو رسبت في الفاينل؟",
+]
+
+
+@pytest.mark.parametrize("message", OWN_FINAL_EXAM_QUESTIONS)
+def test_a_question_about_the_students_own_exam_date_time_or_room_is_the_exam_tool(
+    message,
+):
+    request = detect_personal_request(message)
+
+    assert request is not None
+    assert request.tools == ("get_final_exams",)
+    assert request.reasoning is False
+
+
+@pytest.mark.parametrize("message", FINAL_EXAM_RULE_QUESTIONS)
+def test_a_question_about_the_rule_behind_the_exam_is_not_a_tool(message):
+    """An absence, an excuse, an alternative exam, deprivation, passing: the regulation."""
+    assert detect_personal_tool(message) is None
+    assert detect_personal_request(message) is None
+    assert detect_reasoning_kind(message) is None
 
 
 @pytest.mark.parametrize(

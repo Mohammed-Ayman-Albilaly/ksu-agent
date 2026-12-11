@@ -5,13 +5,15 @@ import { useLanguage } from "@/components/LanguageProvider";
 import { ArrowDownIcon } from "@/components/icons";
 import { MessageBubble } from "@/components/chat/MessageBubble";
 import { PendingBubble } from "@/components/chat/PendingBubble";
+import { StreamingBubble } from "@/components/chat/StreamingBubble";
 import type { ChatMessage } from "@/lib/chatStorage";
 
 type MessageListProps = {
   messages: ChatMessage[];
   pending: boolean;
+  /** The answer as it arrives, shown in the pending bubble's place once it has text. */
+  streamingText?: string;
   onRetry: (messageId: string) => void;
-  onStop: () => void;
   emptyState: ReactNode;
   /** The consent card for the newest question, rendered after the messages. */
   consent?: ReactNode;
@@ -22,8 +24,8 @@ const NEAR_BOTTOM_PX = 120;
 export function MessageList({
   messages,
   pending,
+  streamingText = "",
   onRetry,
-  onStop,
   emptyState,
   consent,
 }: MessageListProps) {
@@ -67,7 +69,8 @@ export function MessageList({
     }
 
     setShowJump(true);
-  }, [messages, pending, consent, scrollToBottom]);
+    // The answer that is still arriving grows here, so the list follows it too.
+  }, [messages, pending, streamingText, consent, scrollToBottom]);
 
   const jump = () => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -105,7 +108,13 @@ export function MessageList({
 
             {consent}
 
-            {pending ? <PendingBubble onStop={onStop} /> : null}
+            {pending ? (
+              streamingText ? (
+                <StreamingBubble text={streamingText} />
+              ) : (
+                <PendingBubble />
+              )
+            ) : null}
           </div>
         )}
       </div>

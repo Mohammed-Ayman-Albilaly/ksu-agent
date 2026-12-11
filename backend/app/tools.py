@@ -15,7 +15,8 @@ Only a question about the student's *own* data maps to a tool. The regulation
 questions that mention the same words in general ("كم المعدل المطلوب للتخرج؟",
 "ما شروط الحرمان؟", "متى الاختبار النهائي؟") stay ordinary answers from the
 regulation, so the match needs the possessive form ("معدلي", "غيابي", "my gpa") or a
-colloquial name for the student's own page ("الفاينل", "درجات المواد").
+colloquial name for the student's own page ("درجات المواد", and "الفاينل" only when the
+question asks for its date, time or room).
 """
 
 from __future__ import annotations
@@ -156,10 +157,37 @@ _ARABIC_OWN_SCHEDULE = re.compile(r"جدول(?:ي|نا)(?![\u0621-\u064a])")
 # "my schedule", "my class schedule".
 _ENGLISH_OWN_SCHEDULE = re.compile(r"\bmy\s+(?:class\s+)?schedule\b")
 
-# "اختباراتي" / "اختباراتنا" and the colloquial "الفاينل". The regulation question
-# "متى الاختبار النهائي؟" has neither, so it stays an ordinary answer.
-_ARABIC_OWN_FINAL_EXAMS = re.compile(
-    r"اختبارات(?:ي|نا)(?![\u0621-\u064a])|الفاينل"
+# "اختباراتي" / "اختباراتنا": the possessive suffix is what makes the schedule personal.
+# The regulation question "متى الاختبار النهائي؟" has neither form, so it stays an ordinary
+# answer.
+_ARABIC_OWN_FINAL_EXAMS = re.compile(r"اختبارات(?:ي|نا)(?![\u0621-\u064a])")
+
+# The colloquial "الفاينل" ("الفاينلات" too) names the student's own exam page, but only as
+# an exam to look up: it is never the student's, so on its own it says nothing about whose
+# exam the question is. «متى الفاينل؟» and «وين قاعة الفاينل؟» ask for the date, time or
+# room of this student's exam. «اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟» asks what
+# the regulation says about an alternative exam, and reading the student's exam page would
+# answer nothing: article 32 answers it.
+_ARABIC_COLLOQUIAL_FINAL_EXAMS = re.compile(r"الفاينل(?:ات|ه|ة)?(?![\u0621-\u064a])")
+
+# The date, time or room an own-exam question asks for, or the possessive that says whose
+# exam it is: "متى", "وين", "موعد", "قاعة", "حقي". `normalise` writes "متى" as "متي", so
+# the pattern does too, and accepts both spellings of a final ة/ه. «حق» alone is the word
+# for a course's exam ("الفاينل حق 483"), so only its possessive forms count here.
+_ARABIC_EXAM_WHEN_WHERE = re.compile(
+    r"متي|وين|اي\s+(?:يوم|ساع(?:ة|ه))"
+    r"|موعد|وقت|تاريخ|يوم|حق(?:ي|نا)"
+    r"|ساع(?:ة|ه)|قاع(?:ة|ه)|مكان|لجن(?:ة|ه)"
+)
+
+# A rule word: an absence, an excuse, an alternative exam, deprivation or passing. A question
+# that carries one is answered from the regulation, whatever else it says — «وش يصير لو غبت
+# عن الفاينل بدون عذر؟» and «هل ينحرم الطالب من الفاينل اذا زاد غيابه؟» ask for the rule.
+_ARABIC_EXAM_RULE = re.compile(
+    r"غياب|غيب|غبت|غاب|غائب|عذر|معذور"
+    r"|بديل|اعاد(?:ة|ه)"
+    r"|حرمان|نحرم|يحرم|محروم"
+    r"|رسوب|رسب|ناجح|نجاح|نجح"
 )
 
 # "my final exam", "my final exams".
@@ -309,6 +337,26 @@ def _asks_about_a_requirement(text: str, position: int) -> bool:
     return found is not None and found.start() < position
 
 
+def _asks_for_own_final_exams(text: str) -> bool:
+    """Whether the question asks for this student's own final exam date, time or room.
+
+    The possessive "اختباراتي" says whose exams they are. The colloquial "الفاينل" does not:
+    it names the exam page, so it counts only when the question asks for a date, a time or a
+    room ("متى الفاينل؟", "وين قاعة الفاينل؟") and never when it asks about a rule — an
+    absence, an excuse, an alternative exam, deprivation or passing. «اذا غبت عن الفاينل بعذر
+    كيف أقدم على اختبار بديل؟» is answered by article 32, not by the student's exam page, so
+    the rule word vetoes the tool however the rest of the question reads.
+    """
+    if _ARABIC_OWN_FINAL_EXAMS.search(text):
+        return True
+
+    return (
+        _ARABIC_COLLOQUIAL_FINAL_EXAMS.search(text) is not None
+        and _ARABIC_EXAM_RULE.search(text) is None
+        and _ARABIC_EXAM_WHEN_WHERE.search(text) is not None
+    )
+
+
 @dataclass(frozen=True)
 class ToolRequest:
     """What the website should run: the tools, and whether the question is reasoning.
@@ -375,9 +423,7 @@ def detect_personal_tool(message: str) -> str | None:
     if _ARABIC_OWN_SCHEDULE.search(text) or _ENGLISH_OWN_SCHEDULE.search(text):
         return "get_schedule"
 
-    if _ARABIC_OWN_FINAL_EXAMS.search(text) or _ENGLISH_OWN_FINAL_EXAMS.search(
-        text
-    ):
+    if _asks_for_own_final_exams(text) or _ENGLISH_OWN_FINAL_EXAMS.search(text):
         return "get_final_exams"
 
     if _ARABIC_OWN_ABSENCES.search(text) or _ENGLISH_OWN_ABSENCES.search(text):

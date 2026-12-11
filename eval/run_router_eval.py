@@ -2,8 +2,9 @@
 """Measure the router on both question sets: the regex first, the classifier on a miss.
 
 `eval/phase2_router.json` is the set the regex patterns were written against, so the
-regex alone scores 101/101 on it and that number says nothing about a question it has
-never seen. `eval/phase2_router_heldout.json` is the check: 33 questions written apart
+regex alone scores it in full and that number says nothing about a question it has never
+seen. Three of its items are the rule questions the colloquial exam name used to steal: no
+pattern matches them, so the classifier routes them to the regulation. `eval/phase2_router_heldout.json` is the check: 33 questions written apart
 from the patterns, of which the regex recognises 22. The other 11 reach the fallback
 classifier in `backend/app/intent.py`.
 
@@ -28,7 +29,7 @@ item is correct when every run's route is one the set accepts: a question that m
 accepted routes is printed as VARIES (accepted) and does not fail, while a move that reaches a route
 the set does not accept is UNSTABLE and fails the run.
 
-This calls the real chat model, so it needs OPENAI_API_KEY and it is not part of pytest.
+This calls the real chat model, so it needs LLM_API_KEY and it is not part of pytest.
 
 Usage:
     python eval/run_router_eval.py [--set PATH ...] [--repeat N]

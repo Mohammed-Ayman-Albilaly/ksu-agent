@@ -172,6 +172,48 @@ def test_misses_lists_questions_outside_the_top_k():
 # --- report ---------------------------------------------------------------
 
 
+def test_evaluate_records_how_long_each_question_took():
+    questions = [make_question("q1", [25])]
+    search = fake_search({"سؤال": [12, 25]})
+
+    rows = ev.evaluate(questions, search, k=5)
+
+    assert rows[0].elapsed_ms >= 0.0
+
+
+def test_the_median_time_is_the_middle_of_the_run():
+    rows = [
+        ev.Row(
+            question=make_question(f"q{index}", [1]),
+            rank=1,
+            top_articles=(),
+            elapsed_ms=milliseconds,
+        )
+        for index, milliseconds in enumerate([30.0, 10.0, 20.0], start=1)
+    ]
+
+    assert ev.median_ms(rows) == 20.0
+
+
+def test_the_median_time_of_an_empty_run_is_zero():
+    assert ev.median_ms([]) == 0.0
+
+
+def test_make_search_reads_the_backend_it_is_given(monkeypatch):
+    loaded = {}
+
+    def fake_load(source_id, config, **kwargs):
+        loaded.update(kwargs)
+        raise ValueError("stop before the index is built")
+
+    monkeypatch.setattr(ev.retrieve, "load_source_index", fake_load)
+
+    with pytest.raises(ValueError, match="stop before"):
+        ev.make_search("ref-01", backend="postgres", mode="lexical")
+
+    assert loaded["backend"] == "postgres"
+
+
 def test_report_prints_ranks_metrics_and_misses(capsys):
     rows = [
         ev.Row(question=make_question("q1", [25]), rank=1, top_articles=(25, 47)),
@@ -199,6 +241,28 @@ def test_report_names_the_mode_it_measured(capsys):
     assert "hit@1 1.00" in out
 
 
+def test_report_prints_the_median_time_per_question(capsys):
+    rows = [
+        ev.Row(
+            question=make_question("q1", [25]),
+            rank=1,
+            top_articles=(25,),
+            elapsed_ms=12.5,
+        )
+    ]
+
+    ev.report(rows, k=5, mode="hybrid", backend="postgres")
+
+    out = capsys.readouterr().out
+    assert "median 12.5 ms per question" in out
+    assert "backend=postgres" in out
+
+
 def test_eval_accepts_the_same_modes_as_retrieve():
     assert set(ev.retrieve.MODES) == {"dense", "lexical", "hybrid"}
     assert ev.retrieve.DEFAULT_MODE == "hybrid"
+
+
+def test_eval_accepts_the_same_backends_as_retrieve():
+    assert set(ev.retrieve.BACKENDS) == {"npz", "postgres"}
+    assert ev.retrieve.DEFAULT_BACKEND == "npz"

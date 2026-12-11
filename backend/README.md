@@ -42,7 +42,29 @@ python eval/run_retrieval_eval.py --source-id ref-01 --mode hybrid
 chunk texts, same NFKC + tatweel cleaning, Arabic stopwords ignored) or `hybrid`
 (the two rankings fused with Reciprocal Rank Fusion, k=60). `hybrid` is the default
 and what `answer.py` retrieves with; `lexical` never calls the embedding provider,
-so it works without a key. The eval prints hit@1, hit@3 and hit@5 for the mode it ran.
+so it works without a key. The eval prints hit@1, hit@3 and hit@5 for the mode it ran,
+plus the median time per question.
+
+### Where the index is read from
+
+`INDEX_BACKEND` in `.env` picks the index, and both values are ranked by the same
+code, so a hybrid ranking does not depend on where it was read:
+
+* `npz` (the default) — `data/processed/index/<id>.npz` and
+  `data/processed/chunks/<id>.jsonl`, written by `embed_chunks.py`.
+* `postgres` — `public.chunks` and `public.index_meta`, written by
+  `load_index.py`. The dense ranking is one SQL statement over every chunk
+  (`embedding <=> %s::vector`, pgvector's cosine distance), BM25 is built from the
+  texts the database returns, and the process opens one connection, kept for every
+  later question.
+
+```bash
+python backend/scripts/retrieve.py --source-id ref-01 --query "..." --backend postgres
+python eval/run_retrieval_eval.py --source-id ref-01 --backend postgres
+```
+
+Both backends refuse an index whose model, dimensions or vector count disagree with
+`config/embeddings.toml`. `--backend` overrides the setting; the tests stay on npz.
 
 ## Answering
 
@@ -54,7 +76,7 @@ Retrieves the top 5 chunks with `retrieve.py` and puts **only** those articles �
 article number, heading, URL and text — in the prompt, asking the model pinned in
 [`config/chat.toml`](config/chat.toml) for an Arabic answer that cites the article
 numbers. When the retrieved articles do not support an answer, the fixed fallback
-text is returned with no citations. The key is `OPENAI_API_KEY` from `.env`.
+text is returned with no citations. The key is `LLM_API_KEY` from `.env`.
 
 ## HTTP API
 
@@ -67,3 +89,48 @@ session_id}` in, `{answer, citations: [{title, article, url}]}` out. A message t
 empty (or blank) or over 1000 characters is a 422; a model or index failure is a 503,
 so "the service is down" is never reported as "the regulation does not say". `article`
 is `null` for the annex chunk, which has no article number.
+
+## Study plans
+
+A study plan is a table — course code, title, credit hours, prerequisite — not prose retention,
+so it is not chunked and embedded. SD-19 puts dates and prerequisites in tables, and this
+pipeline follows it. Design: [`../docs/superpowers/specs/2026-11-24-study-plans-design.md`](../docs/superpowers/specs/2026-11-24-study-plans-design.md).
+
+```bash
+python backend/scripts/fetch_plans.py                 # download every source in config/plans.toml
+python backend/scripts/parse_plan.py --plan swe        # write data/processed/plans/swe.json
+python backend/scripts/plans.py --program swe --level 1
+python backend/scripts/plans.py --program swe --course "MATH 101"
+```
+
+Every URL is in [`config/plans.toml`](config/plans.toml), never in a script. Two parsers exist:
+a PDF one using `pymupdf`, and an HTML-table one reading the CCIS JSON:API `body.value`.
+
+The parser refuses a source rather than writing a wrong plan, and `config/plans.toml` records
+why each refused source is refused. Today SWE (9 levels, 47 courses, 137 CH) and CE (10 levels,
+53 courses, 160 CH) parse, and each reconciles against the totals the source itself prints.
+CS, IT and IS do not: CS groups two levels into one table, IT prints two levels side by side in
+one table, and IS fails its own arithmetic — level 6 parses to 14 CH where its footer says 17,
+which is the `stale_risk` flag proving itself.
+
+## Academic calendar
+
+The academic calendar at `https://dar.ksu.edu.sa/ar/current` is a table of dated rows too, so a
+date question is answered from it in code: no model call, and no date from a model.
+
+```bash
+python backend/scripts/fetch_calendar.py              # download and parse config/calendar.toml
+python backend/scripts/calendar_answers.py --question "متى أقرب إجازة"
+```
+
+Every URL and path is in [`config/calendar.toml`](config/calendar.toml), never in a script. The
+page is saved with a meta file recording its URL, download date and SHA-256, and a re-run whose
+hash is unchanged parses nothing (`--force` re-parses anyway). Each row is written with both
+calendars as ISO dates, so a comparison is a date comparison; a row whose date cannot be read is an
+error that names the row, never a dropped row. The answers are counted from today in `Asia/Riyadh`,
+and a date the table does not carry (the add and drop period, for example) answers one fixed
+sentence pointing at عمادة القبول والتسجيل.
+
+The module is `calendar_answers` and not `calendar`, because `calendar` is also a standard-library
+module: a file of that name in `backend/scripts` shadows it for `http.cookiejar`, which imports it, and
+breaks every test and script that downloads a page.

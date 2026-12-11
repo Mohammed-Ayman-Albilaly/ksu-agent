@@ -22,11 +22,16 @@ The run ends with citation_presence, expected_article_cited, the median and p95
 latency, and the estimated cost of the run. Answering is non-deterministic, so
 these are rates over the set, never an exact-text comparison.
 
+``--backend`` names the index the articles come from — the npz files or
+Postgres — exactly as retrieve.py does, and defaults to the INDEX_BACKEND
+setting, so the same questions can be answered from either index.
+
 The scoring functions take the answer as a callable, so the tests run offline
 with a fake retriever and a fake chat client and never touch a provider.
 
 Usage:
     python eval/run_answer_eval.py --source-id ref-01
+    python eval/run_answer_eval.py --source-id ref-01 --backend postgres
 """
 
 from __future__ import annotations
@@ -37,7 +42,6 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Callable, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -115,13 +119,10 @@ class MeteredClient:
     def __init__(self, client):
         self._client = client
         self.usages: list = []
-        self.chat = SimpleNamespace(
-            completions=SimpleNamespace(create=self._create)
-        )
 
-    def _create(self, **kwargs):
-        response = self._client.chat.completions.create(**kwargs)
-        self.usages.append(getattr(response, "usage", None))
+    def invoke(self, messages, **kwargs):
+        response = self._client.invoke(messages, **kwargs)
+        self.usages.append(answer.usage_counts(response))
         return response
 
     def usages_since(self, position: int) -> list:
@@ -249,6 +250,7 @@ def make_answer_fn(
     source_id: str | None = None,
     client=None,
     retriever=None,
+    backend: str | None = None,
     config_path: Path = retrieve.DEFAULT_CONFIG,
     chunks_dir: Path = retrieve.DEFAULT_CHUNKS_DIR,
     index_dir: Path = retrieve.DEFAULT_INDEX_DIR,
@@ -256,9 +258,12 @@ def make_answer_fn(
     """The real pipeline as ``answer_fn(question, k)``, with per-question cost.
 
     The retriever and client are injectable so the tests run offline with fakes.
+    ``backend`` names the index to read, as retrieve.py does, and defaults to the
+    INDEX_BACKEND setting.
     """
     retriever = retriever or retrieve.make_searcher(
         source_id or config.source_id,
+        backend=backend,
         config_path=config_path,
         chunks_dir=chunks_dir,
         index_dir=index_dir,
@@ -368,6 +373,15 @@ def main(argv: list[str] | None = None) -> int:
         help=f"golden question file (default: {DEFAULT_QUESTIONS})",
     )
     parser.add_argument(
+        "--backend",
+        choices=retrieve.BACKENDS,
+        default=None,
+        help=(
+            f"index to read (default: {retrieve.BACKEND_ENV} from .env, else "
+            f"{retrieve.DEFAULT_BACKEND})"
+        ),
+    )
+    parser.add_argument(
         "--k",
         type=int,
         default=DEFAULT_K,
@@ -406,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         answer_fn = make_answer_fn(
             config,
             source_id=args.source_id,
+            backend=args.backend,
             config_path=args.embeddings_config,
             chunks_dir=args.chunks_dir,
             index_dir=args.index_dir,

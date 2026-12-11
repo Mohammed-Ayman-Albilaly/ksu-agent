@@ -20,29 +20,36 @@ ABSENCE_TEXT = "يعد الطالب محروما إذا تجاوزت نسبة غ
 
 
 class FakeCompletions:
-    """Stands in for client.chat.completions and records every request."""
+    """Records every request the fake chat model is sent."""
 
     def __init__(self, content=None, error=None):
         self.contents = list(content) if isinstance(content, list) else [content]
         self.error = error
         self.calls = []
 
-    def create(self, **kwargs):
+    def reply(self, **kwargs):
+        """The request's reply: the next content, with its usage."""
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
         content = self.contents.pop(0) if len(self.contents) > 1 else self.contents[0]
-        usage = SimpleNamespace(prompt_tokens=1200, completion_tokens=80)
-        message = SimpleNamespace(content=content, refusal=None)
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)
+        return SimpleNamespace(
+            content=content,
+            usage_metadata={"input_tokens": 1200, "output_tokens": 80},
+        )
 
 
 class FakeChatClient:
-    """Stands in for openai.OpenAI, exposing only chat.completions."""
+    """Stands in for the chat model and records every request it is sent."""
 
     def __init__(self, content=None, error=None):
         self.completions = FakeCompletions(content, error)
+        # Kept so a test can read the calls at the path the SDK shape had.
         self.chat = SimpleNamespace(completions=self.completions)
+
+    def invoke(self, messages, **kwargs):
+        """The LangChain call shape: the messages are the input, the rest a request."""
+        return self.completions.reply(messages=messages, **kwargs)
 
     @property
     def calls(self):
@@ -108,6 +115,7 @@ def run(
     facts=None,
     extra_queries=(),
     needs_regulation=True,
+    history=None,
     **config_overrides,
 ):
     """Call answer_question with fakes; returns the Answer and the fake client."""
@@ -123,6 +131,7 @@ def run(
         facts=facts,
         extra_queries=extra_queries,
         needs_regulation=needs_regulation,
+        history=history,
     )
     return result, client, retriever
 
@@ -178,10 +187,7 @@ def test_fallback_is_the_exact_text_and_is_cited_nowhere(tmp_path):
         reply(False, ""),
     )
 
-    assert result.answer == (
-        "لا تتوفر هذه المعلومة في لائحة الدراسة والاختبارات. "
-        "يرجى التواصل مع عمادة القبول والتسجيل للاستفسار."
-    )
+    assert result.answer == answer.FALLBACK_ANSWER
     assert result.citations == ()
 
 
@@ -216,6 +222,20 @@ def test_system_prompt_asks_for_arabic_and_article_numbers():
     assert "أجب باللغة العربية" in answer.SYSTEM_PROMPT
     assert "المادة 62" in answer.SYSTEM_PROMPT
     assert "supported" in answer.SYSTEM_PROMPT
+
+
+def test_system_prompt_speaks_the_dialect_and_quotes_the_article_verbatim():
+    """The explanation is Saudi dialect; the article text it quotes stays formal.
+
+    A dialect paraphrase of the regulation would no longer match the article a
+    citation points at, so the two registers are named separately.
+    """
+    assert "باللهجة السعودية" in answer.SYSTEM_PROMPT
+    assert "بالفصحى" in answer.SYSTEM_PROMPT
+    assert "الاقتباس" in answer.SYSTEM_PROMPT
+    # The citation form and the no-invented-article rule survive the style change.
+    assert "المادة 62" in answer.SYSTEM_PROMPT
+    assert "لا تذكر رقم أي مادة" in answer.SYSTEM_PROMPT
 
 
 def test_system_prompt_applies_the_ccis_executive_rule():
@@ -394,13 +414,60 @@ def test_question_at_the_limit_is_accepted(tmp_path):
     assert result.used_fallback is False
 
 
+# --- the request the model is sent ----------------------------------------
+
+
+def test_the_answer_model_is_asked_for_a_json_object_not_a_schema(tmp_path):
+    """The gateway does not offer json_schema, so the request must not send one.
+
+    The strict parse in parse_model_answer is the guard, not the schema: a reply that is
+    not the answer object still falls back. The JSON mode travels in the request's
+    extra_body, which the SDK merges into the body, so a reply cut off at the output limit
+    is returned to that parse rather than raised by the client.
+    """
+    client = FakeChatClient(reply(True, "المادة 25."))
+    config = answer.load_config(write_config(tmp_path / "chat.toml"))
+
+    answer.ask_model(config, client, [{"role": "user", "content": "سؤال"}])
+
+    body = client.calls[0]["extra_body"]
+    assert body["response_format"] == {"type": "json_object"}
+    assert "json_schema" not in body["response_format"]
+    # The fallback depends on this: a top-level response_format would send a reply cut
+    # off at the output limit through LangChain's parse path, which raises instead of
+    # returning the text parse_model_answer rejects.
+    assert "response_format" not in client.calls[0]
+
+
+def test_the_answer_model_is_asked_not_to_think(tmp_path):
+    """Thinking is on by default on the gateway and would break the latency target."""
+    client = FakeChatClient(reply(True, "المادة 25."))
+    config = answer.load_config(
+        write_config(tmp_path / "chat.toml", reasoning_effort="none")
+    )
+
+    answer.ask_model(config, client, [{"role": "user", "content": "سؤال"}])
+
+    assert client.calls[0]["extra_body"]["reasoning_effort"] == "none"
+
+
 # --- config and cost ------------------------------------------------------
 
 
 def test_the_tracked_config_pins_the_documented_model_settings():
+    """The shipped config, pinned: the gateway, its model and its JSON mode.
+
+    The model id is pinned rather than the gateway's PRIMARY_MODEL alias, because an
+    alias can be repointed at a different model without a change to this repository.
+    """
     config = answer.load_config(answer.DEFAULT_CONFIG)
 
-    assert config.model == "gpt-4o-mini"
+    assert config.provider == "gateway"
+    assert config.base_url == "https://ai-gateway.seai-x.com/inference/v1"
+    assert config.model == "DeepSeek-V4.1-Flash"
+    assert config.api_key_env == "LLM_API_KEY"
+    assert config.json_mode == "json_object"
+    assert config.reasoning_effort == "none"
     assert config.temperature == 0.0
     assert config.max_output_tokens == 700
     assert config.price_per_1m_input > 0
@@ -488,7 +555,7 @@ def test_the_template_for_eighteen_hours_says_one_term_without_promising_it():
         graduation_facts(18, thresholds()), "كم يتبقى لي؟", [ARTICLE_24]
     )
 
-    assert "فيمكن تسجيلها في فصل واحد، بشرط المتطلبات السابقة" in text
+    assert "يعني تقدر تسجلها في فصل واحد بشرط تخلص المتطلبات السابقة" in text
     assert "فتتخرج" not in text
     assert "عمادة شؤون القبول والتسجيل" not in text
 
@@ -498,8 +565,8 @@ def test_the_template_for_twenty_three_hours_asks_for_approval_and_keeps_the_con
         graduation_facts(23, thresholds()), "كم يتبقى لي؟", [ARTICLE_24]
     )
 
-    assert "فيمكن تسجيل الساعات المتبقية في فصل واحد بموافقتها" in text
-    assert "بشرط ألا تمنع المتطلبات السابقة ذلك" in text
+    assert "يعني تقدر تسجل الساعات المتبقية في فصل واحد بموافقتها" in text
+    assert "بشرط ما تمنع المتطلبات السابقة ذلك" in text
     assert "فتتخرج" not in text
 
 
@@ -520,7 +587,8 @@ def test_two_sequential_courses_warn_that_one_term_may_not_work():
 
     assert computed["sequence_pairs"]
     assert (
-        "تنبيه: وجود مقررين متتابعين قد يجعل التخرج في فصل واحد غير ممكن حتى مع الموافقة."
+        "تنبيه: إذا عندك مقررين متتابعين، التخرج في فصل واحد يمكن يكون غير ممكن حتى "
+        "مع الموافقة."
         in text
     )
     assert "فتتخرج" not in text
@@ -554,6 +622,115 @@ def test_another_kind_gets_no_graduation_rule():
     assert answer.GRADUATION_RULES not in messages[0]["content"]
 
 
+# --- chat memory: earlier turns are context, never a source of facts ----------
+
+HISTORY = [
+    {"role": "user", "content": "كم الحد الأدنى للمعدل التراكمي؟"},
+    {"role": "assistant", "content": "الحد الأدنى 2,75 من 5,00 (المادة 62)."},
+]
+
+
+def test_history_reaches_the_prompt_in_order_and_before_the_question(tmp_path):
+    """The earlier turns sit between the system prompt and this question, in their own order."""
+    _result, client, _retriever = run(
+        tmp_path,
+        "وأي مادة تنص على ذلك؟",
+        [make_result(62, GRADUATION_TEXT)],
+        reply(True, "المادة 62 تنص على ذلك (المادة 62)."),
+        history=HISTORY,
+    )
+
+    messages = client.calls[0]["messages"]
+
+    assert [message["role"] for message in messages] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
+    assert messages[1]["content"] == HISTORY[0]["content"]
+    assert messages[2]["content"] == HISTORY[1]["content"]
+    # The current question comes after the history, with the retrieved articles.
+    assert "وأي مادة تنص على ذلك؟" in messages[3]["content"]
+    assert "2,75" in messages[3]["content"]
+
+
+def test_an_assistant_turn_is_truncated_to_400_characters(tmp_path):
+    """An old long answer must not crowd out the articles retrieved for this question."""
+    long_answer = "س" * 900
+    history = [
+        {"role": "user", "content": "اشرح لي المادة 62"},
+        {"role": "assistant", "content": long_answer},
+    ]
+
+    _result, client, _retriever = run(
+        tmp_path,
+        "وأي مادة تنص على ذلك؟",
+        [make_result(62, GRADUATION_TEXT)],
+        reply(True, "المادة 62 تنص على ذلك (المادة 62)."),
+        history=history,
+    )
+
+    messages = client.calls[0]["messages"]
+
+    assert messages[2]["role"] == "assistant"
+    assert len(messages[2]["content"]) == 400
+    assert messages[2]["content"] == long_answer[:400]
+    # A user turn is the student's own question and is not cut short.
+    assert messages[1]["content"] == "اشرح لي المادة 62"
+
+
+def test_the_prompt_says_history_is_not_a_source_of_facts(tmp_path):
+    messages = answer.build_messages(
+        "وأي مادة تنص على ذلك؟", [ARTICLE_24], history=HISTORY
+    )
+
+    system = messages[0]["content"]
+
+    assert answer.HISTORY_RULES in system
+    # The rule names the hazard it exists for: an earlier answer is not evidence.
+    assert "ليست اللائحة" in answer.HISTORY_RULES
+    assert "ليست مصدرًا" in answer.HISTORY_RULES
+    assert "لهذا السؤال" in answer.HISTORY_RULES
+
+
+def test_no_history_rule_without_history():
+    without = answer.build_messages("كم غيابي؟", [ARTICLE_24])
+    empty = answer.build_messages("كم غيابي؟", [ARTICLE_24], history=[])
+
+    assert answer.HISTORY_RULES not in without[0]["content"]
+    assert answer.HISTORY_RULES not in empty[0]["content"]
+    # Without history the prompt is the one it was: a system message and the question.
+    assert [message["role"] for message in without] == ["system", "user"]
+
+
+def test_a_history_turn_is_an_ordinary_message_and_never_a_data_block(tmp_path):
+    """History is neither the student's records nor the computed facts: it is a conversation."""
+    history = [
+        {"role": "user", "content": "ما معدلي؟"},
+        {"role": "assistant", "content": "معدلك 4,21 (المادة 62)."},
+    ]
+
+    _result, client, _retriever = run(
+        tmp_path,
+        "وهل أنا تحت الإنذار؟",
+        [make_result(62, GRADUATION_TEXT)],
+        reply(True, "المادة 62 تنص على ذلك (المادة 62)."),
+        history=history,
+    )
+
+    messages = client.calls[0]["messages"]
+
+    assert [message["role"] for message in messages] == [
+        "system",
+        "user",
+        "assistant",
+        "user",
+    ]
+    assert "<student_data>" not in messages[1]["content"]
+    assert "<facts>" not in messages[2]["content"]
+
+
 # --- the verdict templates ------------------------------------------------
 
 ABSENCE_COURSES = [
@@ -584,8 +761,8 @@ ARTICLE_25 = make_result(
 def test_the_absences_template_states_each_course_and_its_remaining_margin():
     text = answer.template_answer(absence_facts(21, 11.86), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "تفاضل وتكامل (430): 21% — المتبقي قبل الحد 4%" in text
-    assert "قواعد البيانات (431): 11.86% — المتبقي قبل الحد 13.14%" in text
+    assert "تفاضل وتكامل (430): 21% — باقي لك 4% قبل الحد" in text
+    assert "قواعد البيانات (431): 11.86% — باقي لك 13.14% قبل الحد" in text
     # Article 25's own words: attendance of the contact hours, not a paraphrase of them.
     assert "يُحرم الطالب من دخول الاختبار النهائي" in text
     assert "75% من مجموع ساعات الاتصال لجميع أنشطة المقرر" in text
@@ -607,7 +784,7 @@ def test_the_english_absences_template_follows_article_25_too():
 def test_the_absences_template_names_the_near_course_without_calling_it_over():
     text = answer.template_answer(absence_facts(21, 11.86), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "لا يوجد مقرر تجاوز الحد" in text
+    assert "ما فيه مقرر تعدى الحد" in text
     assert "قريب من الحد" in text
     assert "تفاضل وتكامل" in text.split("قريب من الحد")[1]
     assert "قواعد البيانات" not in text.split("قريب من الحد")[1]
@@ -616,8 +793,8 @@ def test_the_absences_template_names_the_near_course_without_calling_it_over():
 def test_the_absences_template_names_the_course_over_the_limit():
     text = answer.template_answer(absence_facts(27, 11), "هل أنا قريب من الحرمان؟", [ARTICLE_25])
 
-    assert "تجاوزت الحد في: تفاضل وتكامل" in text
-    assert "لا يوجد مقرر تجاوز الحد" not in text
+    assert "المقررات اللي تعدت الحد: تفاضل وتكامل" in text
+    assert "ما فيه مقرر تعدى الحد" not in text
 
 
 # --- academic warning -----------------------------------------------------
@@ -723,7 +900,7 @@ def test_the_conflicts_template_says_so_when_there_is_none():
         "هل عندي تعارض في الاختبارات النهائية؟",
     )
 
-    assert "لا يوجد تعارض" in text
+    assert "ما فيه تعارض" in text
 
 
 # --- planning the week ----------------------------------------------------
@@ -787,7 +964,7 @@ def test_the_week_template_puts_schedule_day_one_on_sunday():
 
     sunday = text.split("- الأحد 22 نوفمبر")[1].split("- الاثنين")[0]
     assert "هندسة البرمجيات" in sunday
-    assert "لا محاضرات ولا واجبات" not in sunday
+    assert "ما فيه محاضرات ولا واجبات" not in sunday
 
 
 def test_the_week_template_suggests_a_free_block_before_the_due_time():
@@ -808,7 +985,7 @@ def test_the_week_template_states_no_iso_date():
 def test_the_week_template_says_which_days_have_nothing():
     text = answer.template_answer(week_facts(), "كيف أوزع وقتي هالأسبوع؟")
 
-    assert "لا محاضرات ولا واجبات" in text
+    assert "ما فيه محاضرات ولا واجبات" in text
 
 
 # --- answering a verdict kind from the template ----------------------------
@@ -826,7 +1003,8 @@ def test_a_verdict_kind_is_answered_from_the_template_without_a_model():
         extra_queries=("نسبة الغياب والحرمان",),
     )
 
-    assert "المتبقي قبل الحد" in result.answer
+    assert "باقي لك" in result.answer
+    assert "قبل الحد" in result.answer
     assert [query for query, _k in searcher.queries] == [
         "هل أنا قريب من الحرمان؟",
         "نسبة الغياب والحرمان",
