@@ -145,6 +145,12 @@ export type Dictionary = {
     extension: {
       install: string;
       installNote: string;
+      download: string;
+      stepsTitle: string;
+      steps: [string, string, string, string];
+      copy: string;
+      copied: string;
+      recheck: string;
       connected: string;
       allowed: string;
       separator: string;
@@ -357,6 +363,17 @@ const ar: Dictionary = {
       install: "اربط حسابك في Edugate وLMS — ثبّت إضافة KSU Agent",
       installNote:
         "لا نطلب كلمة مرور الجامعة أبدًا؛ تُقرأ الصفحات في متصفحك وبعد موافقتك فقط.",
+      download: "نزّل الإضافة",
+      stepsTitle: "خطوات التثبيت",
+      steps: [
+        "فك ضغط الملف واحفظ مجلد ksu-agent-extension في مكان ثابت.",
+        "افتح صفحة الإضافات في Chrome وفعّل «Developer mode».",
+        "اضغط «Load unpacked» واختر مجلد ksu-agent-extension.",
+        "افتح Edugate وLMS وسجّل الدخول، ثم حدّث الصفحتين.",
+      ],
+      copy: "نسخ",
+      copied: "تم النسخ",
+      recheck: "ثبّتها؟ أعد الفحص",
       connected: "الإضافة متصلة (الإصدار {version})",
       allowed: "يمكن للإضافة قراءة:",
       separator: "، ",
@@ -581,6 +598,17 @@ const en: Dictionary = {
       install: "Connect Edugate & LMS — install the KSU Agent extension",
       installNote:
         "We never ask for your KSU password. Pages are read in your browser, only after you allow it.",
+      download: "Download the extension",
+      stepsTitle: "How to install",
+      steps: [
+        "Unzip the file and keep the ksu-agent-extension folder somewhere permanent.",
+        "Open Chrome's extensions page and turn on \"Developer mode\".",
+        "Click \"Load unpacked\" and choose the ksu-agent-extension folder.",
+        "Open Edugate and LMS, sign in, then reload both pages.",
+      ],
+      copy: "Copy",
+      copied: "Copied",
+      recheck: "Installed it? Check again",
       connected: "Extension connected (version {version})",
       allowed: "The extension can read:",
       separator: ", ",
