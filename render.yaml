@@ -4,7 +4,9 @@
 # (frontend/next.config.ts), so the login cookie is first-party on one address.
 #
 # Values marked sync: false are asked for when the Blueprint is created:
-#   OPENAI_API_KEY  the project's OpenAI key (never commit it)
+#   LLM_API_KEY       the DevAI gateway key (never commit it)
+#   DATABASE_URL      the Supabase Postgres connection string (never commit it)
+#   KSU_ROUTE_SECRET  a long random string that signs consent route tokens
 #   BACKEND_URL     the API's public URL, e.g. https://ksu-agent-api.onrender.com
 #
 # Free-plan limits: services sleep after ~15 minutes idle (first request then
@@ -18,19 +20,22 @@ services:
     plan: free
     buildCommand: >-
       pip install -r backend/requirements.txt &&
-      python backend/scripts/fetch_sources.py --source-id ref-01 &&
-      python backend/scripts/parse_source.py --source-id ref-01 &&
-      python backend/scripts/chunk_source.py --source-id ref-01 &&
-      python backend/scripts/embed_chunks.py --source-id ref-01
+      python backend/scripts/fetch_calendar.py
     startCommand: uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
     healthCheckPath: /docs
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.7
-      - key: OPENAI_API_KEY
-        sync: false
       - key: AUTH_COOKIE_SECURE
         value: "true"
+      - key: INDEX_BACKEND
+        value: postgres
+      - key: LLM_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: KSU_ROUTE_SECRET
+        sync: false
 
   - type: web
     name: ksu-agent-web
