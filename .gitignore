@@ -57,3 +57,7 @@ out/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Generated download of the Chrome extension (extension: npm run package)
+extension/release/
+frontend/public/downloads/
