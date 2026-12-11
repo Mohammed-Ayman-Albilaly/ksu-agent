@@ -32,6 +32,17 @@ Vitest covers the pure message handler (`src/handler.ts`), the service worker's 
 runner, the content script's message plumbing, and the GPA reader against the fake
 academic record page in `test/fixtures/edugate/` (jsdom).
 
+## Download from the website
+
+`npm run package` builds the extension and writes `release/ksu-agent-extension.zip`
+(manifest, popup and `dist/` inside one `ksu-agent-extension/` folder; the manifest keeps
+its `key`, so the ID stays the same). The website's build runs it through its
+`prebuild` hook (`frontend/scripts/copy-extension.mjs`) and serves the zip at
+`/downloads/ksu-agent-extension.zip`, so the site always offers the extension from the
+same commit. When the extension is not detected, the chat's install card shows a
+download button, the four install steps and a "check again" button. Locally, run
+`npm run prebuild` in `frontend/` once to get the file. Neither zip is tracked by git.
+
 ## Load it in Chrome
 
 1. Run `npm run build`.
