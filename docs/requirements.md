@@ -79,8 +79,10 @@ features, in each [`docs/specs/*/SPEC.md`](specs/README.md).
 
 ## Open items
 
-- NFR-01: expected article cited 0.73 on 100 questions against a 0.85 target; record the
-  hybrid retrieval run per language to see whether the misses are retrieval or wording.
+- NFR-01: expected article cited 0.73 on 100 questions against a 0.85 target. Hybrid
+  hit@5 is also 0.73 (Arabic 0.79, English 0.47), so the misses are retrieval misses: try
+  translating English questions to Arabic before retrieval, then a synonym list for
+  student wording, and re-measure on the same set.
 - NFR-03: p95 14.2 s; find the slow questions in the answer run.
 - NFR-05, NFR-10: not measured yet.
 - NFR-11: turn on branch protection on `main` so the CI checks and one review are required.

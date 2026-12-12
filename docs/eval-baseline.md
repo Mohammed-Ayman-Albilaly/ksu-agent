@@ -64,8 +64,35 @@ set is harder (more articles, dialect and English wording), so 0.73 is the hones
 for NFR-01 now. Latency is the eval script calling the pipeline directly, not the API end
 to end. Of the 90 answerable questions, 66 cited an expected article and 69 of all 100
 answers carried any citation, so most misses came back without a citation rather than
-with a wrong one. The hybrid retrieval run on the same set (hit@k per language) is still
-to be recorded.
+with a wrong one.
+
+Hybrid retrieval on the 90 answerable questions (2026-12-12, `--backend postgres`, k=5):
+
+| Metric | All 90 | Arabic (73) | English (17) |
+| :--- | :--- | :--- | :--- |
+| hit@1 | 0.52 | 0.60 | 0.18 |
+| hit@3 | 0.67 | 0.74 | 0.35 |
+| hit@5 | 0.73 | 0.79 | 0.47 |
+| median per question | 1540 ms | | |
+
+Missed at k=5 (24): q3, q5, q13, q16, q17, q19, q21, q35, q36, q48, q58, q60, q63, q64,
+q67 (Arabic, 15) and q78, q79, q80, q81, q84, q85, q86, q87, q89 (English, 9).
+
+What the two runs say together:
+
+- **Retrieval is the bottleneck, not the answer.** hit@5 is 66/90 and the answer run cited
+  an expected article on 66/90. Raising NFR-01 means raising retrieval; the prompt and the
+  model are not where the misses are.
+- **English is the weakest part.** 9 of the 24 misses are English. Their top results are
+  articles 1–10 and the annex (the general, introductory text), so the dense embedding of an
+  English question lands near the regulation's opening rather than on the topic. The fix to
+  try first is translating an English question to Arabic before retrieval (one extra model
+  call, English questions only), then re-running this table.
+- **Arabic misses are wording gaps.** For example, q3 «أأجل الترم» and q48 «أنسحب من مقرر»
+  use student words where the regulation says «تأجيل الدراسة» and «الاعتذار عن مقرر». A small
+  synonym list for query expansion, measured on the same set, is the second thing to try.
+- The first ten questions keep their old misses (q3, q5) and still hit the rest, so the
+  index did not regress.
 
 Lexical (BM25), the only mode that runs without the embedding key, on the new set:
 
