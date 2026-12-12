@@ -49,6 +49,7 @@ DEFAULT_QUESTIONS = REPO_ROOT / "eval" / "questions_regulation.json"
 DEFAULT_K = 5
 HIT_THRESHOLDS = (1, 3, 5)
 REQUIRED_FIELDS = ("id", "question", "expected_articles")
+LANGUAGES = ("ar", "en")
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class Question:
     question: str
     expected_articles: tuple[int, ...]
     note: str = ""
+    lang: str = "ar"
 
 
 @dataclass(frozen=True)
@@ -101,12 +103,17 @@ def load_questions(path: Path = DEFAULT_QUESTIONS) -> list[Question]:
         if not all(isinstance(article, int) for article in expected):
             raise ValueError(f"{path}: {item['id']} has a non-integer article")
 
+        lang = item.get("lang", "ar")
+        if lang not in LANGUAGES:
+            raise ValueError(f"{path}: {item['id']} has lang {lang!r}, not one of {LANGUAGES}")
+
         questions.append(
             Question(
                 id=str(item["id"]),
                 question=str(item["question"]),
                 expected_articles=tuple(expected),
                 note=str(item.get("note", "")),
+                lang=lang,
             )
         )
 
@@ -160,6 +167,15 @@ def hit_rate(rows: Sequence[Row], k: int) -> float:
 def summarize(rows: Sequence[Row]) -> dict[str, float]:
     """hit@1, hit@3 and hit@5 for the whole run."""
     return {f"hit@{k}": hit_rate(rows, k) for k in HIT_THRESHOLDS}
+
+
+def summarize_by_lang(rows: Sequence[Row]) -> dict[str, dict[str, float]]:
+    """hit@1, hit@3 and hit@5 for each language that has questions in the run."""
+    return {
+        lang: summarize(subset)
+        for lang in LANGUAGES
+        if (subset := [row for row in rows if row.question.lang == lang])
+    }
 
 
 def misses(rows: Sequence[Row], k: int = DEFAULT_K):
@@ -249,6 +265,12 @@ def report(
     if backend:
         label += f", backend={backend}"
     print(f"\n{line}{label})")
+    by_lang = summarize_by_lang(rows)
+    if len(by_lang) > 1:
+        for lang, values in by_lang.items():
+            count = sum(1 for row in rows if row.question.lang == lang)
+            parts = "  ".join(f"{name} {value:.2f}" for name, value in values.items())
+            print(f"  {lang}: {parts} ({count} questions)")
     print(f"median {median_ms(rows):.1f} ms per question")
 
     missed = misses(rows, k)

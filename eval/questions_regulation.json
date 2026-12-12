@@ -2,61 +2,818 @@
   {
     "id": "q1",
     "question": "كم نسبة الغياب اللي تمنعني من دخول الاختبار النهائي؟",
-    "expected_articles": [25, 26],
-    "note": "الغياب عن المحاضرات والحرمان من دخول الاختبار النهائي."
+    "expected_articles": [
+      25,
+      26
+    ],
+    "note": "الغياب عن المحاضرات والحرمان من دخول الاختبار النهائي.",
+    "lang": "ar"
   },
   {
     "id": "q2",
     "question": "اذا غبت عن الفاينل بعذر كيف أقدم على اختبار بديل؟",
-    "expected_articles": [32],
-    "note": "الاختبار البديل لمن غاب عن الاختبار النهائي بعذر مقبول."
+    "expected_articles": [
+      32
+    ],
+    "note": "الاختبار البديل لمن غاب عن الاختبار النهائي بعذر مقبول.",
+    "lang": "ar"
   },
   {
     "id": "q3",
     "question": "أقدر أأجل الترم كامل؟",
-    "expected_articles": [54],
-    "note": "تأجيل الدراسة (الفصل الدراسي) والموافقة عليه."
+    "expected_articles": [
+      54
+    ],
+    "note": "تأجيل الدراسة (الفصل الدراسي) والموافقة عليه.",
+    "lang": "ar"
   },
   {
     "id": "q4",
     "question": "أبغى أنسحب من مقرر، وش الشروط؟",
-    "expected_articles": [56],
-    "note": "الانسحاب من مقرر دراسي وشروطه ومدته."
+    "expected_articles": [
+      56
+    ],
+    "note": "الانسحاب من مقرر دراسي وشروطه ومدته.",
+    "lang": "ar"
   },
   {
     "id": "q5",
     "question": "كم إنذار يجيني قبل ما أفصل من الجامعة؟",
-    "expected_articles": [58],
-    "note": "الإنذارات الأكاديمية والفصل من الجامعة."
+    "expected_articles": [
+      58
+    ],
+    "note": "الإنذارات الأكاديمية والفصل من الجامعة.",
+    "lang": "ar"
   },
   {
     "id": "q6",
     "question": "انقطعت عن الدراسة سنة، كيف أرجع؟",
-    "expected_articles": [60],
-    "note": "العودة إلى الدراسة بعد انقطاع."
+    "expected_articles": [
+      60
+    ],
+    "note": "العودة إلى الدراسة بعد انقطاع.",
+    "lang": "ar"
   },
   {
     "id": "q7",
     "question": "أبغى أحول من تخصص لتخصص ثاني داخل الكلية",
-    "expected_articles": [38],
-    "note": "التحويل بين التخصصات داخل الكلية."
+    "expected_articles": [
+      38
+    ],
+    "note": "التحويل بين التخصصات داخل الكلية.",
+    "lang": "ar"
   },
   {
     "id": "q8",
     "question": "كم المعدل المطلوب عشان أتخرج؟",
-    "expected_articles": [62],
-    "note": "شرط المعدل التراكمي للتخرج."
+    "expected_articles": [
+      62
+    ],
+    "note": "شرط المعدل التراكمي للتخرج.",
+    "lang": "ar"
   },
   {
     "id": "q9",
     "question": "درست مقرر برا الجامعة، كيف يعادلونه؟",
-    "expected_articles": [37],
-    "note": "معادلة المقررات الدراسية من خارج الجامعة."
+    "expected_articles": [
+      37
+    ],
+    "note": "معادلة المقررات الدراسية من خارج الجامعة.",
+    "lang": "ar"
   },
   {
     "id": "q10",
     "question": "الدراسة فصلين ولا ثلاثة، وفيه صيفي؟",
-    "expected_articles": [8],
-    "note": "مدة الدراسة والفصل الصيفي في التقويم الأكاديمي."
+    "expected_articles": [
+      8
+    ],
+    "note": "مدة الدراسة والفصل الصيفي في التقويم الأكاديمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q12",
+    "question": "وش الحد الأدنى والأعلى للساعات اللي أسجلها في الترم؟",
+    "expected_articles": [
+      24
+    ],
+    "note": "العبء الدراسي: 12 إلى 20 وحدة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q13",
+    "question": "أقدر أسجل 24 ساعة إذا كنت متوقع تخرج؟",
+    "expected_articles": [
+      24
+    ],
+    "note": "رفع الحد الأعلى إلى 24 وحدة للمتوقع تخرجه.",
+    "lang": "ar"
+  },
+  {
+    "id": "q14",
+    "question": "كم ساعة أقدر أسجل في الصيفي؟",
+    "expected_articles": [
+      24
+    ],
+    "note": "الحد الأعلى للفصل الصيفي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q15",
+    "question": "متى ينحذف تسجيلي الآلي إذا ما شفت جدولي؟",
+    "expected_articles": [
+      24
+    ],
+    "note": "حذف التسجيل الآلي بنهاية الأسبوع الثاني.",
+    "lang": "ar"
+  },
+  {
+    "id": "q16",
+    "question": "هل يقدرون يعطوني مقرر بديل إذا مقرر خطتي ما انطرح؟",
+    "expected_articles": [
+      24
+    ],
+    "note": "المقررات البديلة عند تعذر طرح مقررات الخطة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q17",
+    "question": "الحرمان من الفاينل، هل يعتبر رسوب؟ وش رمزه؟",
+    "expected_articles": [
+      25
+    ],
+    "note": "المحروم يعد راسبًا (DN).",
+    "lang": "ar"
+  },
+  {
+    "id": "q18",
+    "question": "غيابي تعدى الحد بس عندي عذر طبي، يقدرون يرفعون الحرمان؟",
+    "expected_articles": [
+      26
+    ],
+    "note": "رفع الحرمان بعذر مع حضور لا يقل عن 50%.",
+    "lang": "ar"
+  },
+  {
+    "id": "q19",
+    "question": "كم نسبة درجات أعمال الترم من الدرجة النهائية؟",
+    "expected_articles": [
+      28
+    ],
+    "note": "الأعمال الفصلية بين 50% و60%.",
+    "lang": "ar"
+  },
+  {
+    "id": "q20",
+    "question": "هل الدكتور ملزم يعلن توزيع الدرجات بداية الترم؟",
+    "expected_articles": [
+      29
+    ],
+    "note": "التزامات أستاذ المقرر.",
+    "lang": "ar"
+  },
+  {
+    "id": "q21",
+    "question": "هل يحق لي أشوف ورقة إجابتي في الاختبار الفصلي؟",
+    "expected_articles": [
+      29
+    ],
+    "note": "اطلاع الطالب على إجاباته.",
+    "lang": "ar"
+  },
+  {
+    "id": "q22",
+    "question": "عندي ثلاث اختبارات نهائية في يوم واحد، هذا مسموح؟",
+    "expected_articles": [
+      30
+    ],
+    "note": "لا يختبر الطالب في أكثر من مقررين في يوم.",
+    "lang": "ar"
+  },
+  {
+    "id": "q23",
+    "question": "غبت عن الاختبار النهائي بدون عذر، كيف تنحسب درجتي؟",
+    "expected_articles": [
+      31
+    ],
+    "note": "الغائب درجته صفر في النهائي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q24",
+    "question": "خلال كم يوم لازم أقدم طلب الاختبار البديل؟",
+    "expected_articles": [
+      32
+    ],
+    "note": "الطلب خلال أسبوع من الاختبار.",
+    "lang": "ar"
+  },
+  {
+    "id": "q25",
+    "question": "وش يعني تقدير غير مكتمل IC ومتى ينعطى؟",
+    "expected_articles": [
+      33,
+      1
+    ],
+    "note": "تقدير غير مكتمل.",
+    "lang": "ar"
+  },
+  {
+    "id": "q26",
+    "question": "أبغى أعيد مقرر جبت فيه د، هل يجوز؟",
+    "expected_articles": [
+      34
+    ],
+    "note": "إعادة مقرر بتقدير أقل من جيد.",
+    "lang": "ar"
+  },
+  {
+    "id": "q27",
+    "question": "كم مقرر أقدر أعيده عشان أحسن معدلي؟",
+    "expected_articles": [
+      34
+    ],
+    "note": "ثلاث مقررات كحد أقصى.",
+    "lang": "ar"
+  },
+  {
+    "id": "q28",
+    "question": "إذا أعدت مقرر، أي الدرجتين تنحسب في التراكمي؟",
+    "expected_articles": [
+      34
+    ],
+    "note": "احتساب كلا التقديرين.",
+    "lang": "ar"
+  },
+  {
+    "id": "q29",
+    "question": "رسبت في مقرر إجباري أربع مرات، أقدر أبدله بمقرر ثاني؟",
+    "expected_articles": [
+      35
+    ],
+    "note": "الإعفاء من مقرر إجباري واستبداله بمقرر حر.",
+    "lang": "ar"
+  },
+  {
+    "id": "q30",
+    "question": "وش هو اختبار الدور الثاني ولمين؟",
+    "expected_articles": [
+      36
+    ],
+    "note": "الدور الثاني لنظام السنة الكاملة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q31",
+    "question": "أبغى أحول من كلية لكلية ثانية داخل الجامعة، وش الضوابط؟",
+    "expected_articles": [
+      38
+    ],
+    "note": "التحويل الداخلي بين الكليات.",
+    "lang": "ar"
+  },
+  {
+    "id": "q32",
+    "question": "حولت من كلية ثانية، هل تنعادل مقرراتي اللي نجحت فيها؟",
+    "expected_articles": [
+      39
+    ],
+    "note": "معادلة مقررات المحول داخليًا.",
+    "lang": "ar"
+  },
+  {
+    "id": "q33",
+    "question": "عندي دبلوم من جامعة الملك سعود، كيف يعادلون مقرراتي للبكالوريوس؟",
+    "expected_articles": [
+      40
+    ],
+    "note": "معادلة مقررات حملة الدرجات دون البكالوريوس.",
+    "lang": "ar"
+  },
+  {
+    "id": "q34",
+    "question": "وش المعلومات اللي تنكتب في وثيقة التخرج؟",
+    "expected_articles": [
+      41
+    ],
+    "note": "محتوى وثيقة التخرج.",
+    "lang": "ar"
+  },
+  {
+    "id": "q35",
+    "question": "درجتي النهائية 89.4، هل تنقرب؟",
+    "expected_articles": [
+      42
+    ],
+    "note": "التقريب للأعلى إلى رقم صحيح.",
+    "lang": "ar"
+  },
+  {
+    "id": "q36",
+    "question": "أقدر أنعفى من مقررات؟ وكم النسبة القصوى؟",
+    "expected_articles": [
+      43
+    ],
+    "note": "الإعفاء حتى 25% من وحدات الخطة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q37",
+    "question": "وش يعني تقدير مستمر IP؟",
+    "expected_articles": [
+      44,
+      1
+    ],
+    "note": "تقدير مستمر للمقررات البحثية أو الميدانية.",
+    "lang": "ar"
+  },
+  {
+    "id": "q38",
+    "question": "أبغى أسجل مقرر كمستمع بدون ما ينحسب علي، ممكن؟",
+    "expected_articles": [
+      45
+    ],
+    "note": "تقدير مستمع (AU).",
+    "lang": "ar"
+  },
+  {
+    "id": "q39",
+    "question": "كم لازم يكون معدلي عشان يكون تقديري العام ممتاز؟",
+    "expected_articles": [
+      46
+    ],
+    "note": "التقدير العام: ممتاز من 4.50.",
+    "lang": "ar"
+  },
+  {
+    "id": "q40",
+    "question": "وش المعدل المطلوب لمرتبة الشرف الأولى؟",
+    "expected_articles": [
+      47
+    ],
+    "note": "مرتبة الشرف الأولى من 4.75.",
+    "lang": "ar"
+  },
+  {
+    "id": "q41",
+    "question": "رسبت في مقرر مرة، هل أقدر آخذ مرتبة الشرف؟",
+    "expected_articles": [
+      47
+    ],
+    "note": "شرط عدم الرسوب في أي مقرر.",
+    "lang": "ar"
+  },
+  {
+    "id": "q42",
+    "question": "كيف أنضم لقائمة العميد؟",
+    "expected_articles": [
+      48
+    ],
+    "note": "الترشيح لقائمة العميد.",
+    "lang": "ar"
+  },
+  {
+    "id": "q43",
+    "question": "وش هو برنامج التميز الأكاديمي؟",
+    "expected_articles": [
+      49
+    ],
+    "note": "برنامج التميز الأكاديمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q44",
+    "question": "مين المرشد الأكاديمي ووش دوره؟",
+    "expected_articles": [
+      52
+    ],
+    "note": "مهام المرشد الأكاديمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q45",
+    "question": "أبغى أدرس مقرر زائر في جامعة ثانية، وش الشروط؟",
+    "expected_articles": [
+      53
+    ],
+    "note": "الدراسة زائرًا خارج الجامعة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q46",
+    "question": "متى آخر موعد أقدم فيه طلب تأجيل الدراسة؟",
+    "expected_articles": [
+      54
+    ],
+    "note": "التأجيل قبل نهاية الأسبوع الأول.",
+    "lang": "ar"
+  },
+  {
+    "id": "q47",
+    "question": "هل فصل التأجيل ينحسب من مدة دراستي؟",
+    "expected_articles": [
+      54
+    ],
+    "note": "فصل التأجيل لا يحتسب من المدة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q48",
+    "question": "أبغى أعتذر عن الترم كامل، وش يترصد لي؟",
+    "expected_articles": [
+      55
+    ],
+    "note": "الاعتذار عن فصل دراسي ويرصد (ع).",
+    "lang": "ar"
+  },
+  {
+    "id": "q49",
+    "question": "كم مقرر أقدر أنسحب منه في الترم الواحد؟",
+    "expected_articles": [
+      56
+    ],
+    "note": "الاعتذار عن مقررين كحد أقصى.",
+    "lang": "ar"
+  },
+  {
+    "id": "q50",
+    "question": "وش يصير إذا ما سجلت مقررات ترم كامل بدون عذر؟",
+    "expected_articles": [
+      57
+    ],
+    "note": "طي القيد.",
+    "lang": "ar"
+  },
+  {
+    "id": "q51",
+    "question": "متى ينفصل الطالب أكاديميًا؟",
+    "expected_articles": [
+      58
+    ],
+    "note": "الفصل الأكاديمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q52",
+    "question": "خلصت المدة القصوى للتخرج وما تخرجت، وش يصير؟",
+    "expected_articles": [
+      58
+    ],
+    "note": "تجاوز نصف المدة المقررة للتخرج.",
+    "lang": "ar"
+  },
+  {
+    "id": "q53",
+    "question": "انفصلت أكاديميًا بسبب الإنذارات، هل فيه فرصة إضافية؟",
+    "expected_articles": [
+      58
+    ],
+    "note": "الفرص الاستثنائية للمفصول أكاديميًا.",
+    "lang": "ar"
+  },
+  {
+    "id": "q54",
+    "question": "انفصلت تأديبيًا، متى أقدر أطلب إعادة القيد؟",
+    "expected_articles": [
+      59
+    ],
+    "note": "بعد ثلاث سنوات من قرار الفصل التأديبي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q55",
+    "question": "خلال كم فصل لازم أطلب إعادة القيد بعد طي القيد؟",
+    "expected_articles": [
+      60
+    ],
+    "note": "خلال أربعة فصول دراسية.",
+    "lang": "ar"
+  },
+  {
+    "id": "q56",
+    "question": "نجحت في كل المقررات بس معدلي أقل من المطلوب للتخرج، وش الحل؟",
+    "expected_articles": [
+      61
+    ],
+    "note": "مقررات لرفع المعدل للتخرج.",
+    "lang": "ar"
+  },
+  {
+    "id": "q57",
+    "question": "وش هو فصل التخرج؟",
+    "expected_articles": [
+      62
+    ],
+    "note": "آخر فصل في السجل هو فصل التخرج.",
+    "lang": "ar"
+  },
+  {
+    "id": "q58",
+    "question": "أبغى أعترض على درجتي في مقرر، خلال كم يوم؟",
+    "expected_articles": [
+      65
+    ],
+    "note": "الاعتراض خلال خمسة أيام عمل.",
+    "lang": "ar"
+  },
+  {
+    "id": "q59",
+    "question": "أبغى إعادة تصحيح الاختبار النهائي، وش الشروط؟",
+    "expected_articles": [
+      66
+    ],
+    "note": "إعادة تصحيح الاختبار النهائي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q60",
+    "question": "عندي تظلم من إجراء إداري، لمين أرفعه؟",
+    "expected_articles": [
+      67
+    ],
+    "note": "التظلم لنائب رئيس الجامعة المختص.",
+    "lang": "ar"
+  },
+  {
+    "id": "q61",
+    "question": "وش الفرق بين الطالب المنتظم والطالب المقيد؟",
+    "expected_articles": [
+      23,
+      1
+    ],
+    "note": "الطالب المنتظم والمقيد.",
+    "lang": "ar"
+  },
+  {
+    "id": "q62",
+    "question": "وش هو الإنذار الأكاديمي؟",
+    "expected_articles": [
+      1,
+      58
+    ],
+    "note": "تعريف الإنذار الأكاديمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q63",
+    "question": "كيف ينحسب المعدل التراكمي؟",
+    "expected_articles": [
+      1
+    ],
+    "note": "تعريف المعدل التراكمي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q64",
+    "question": "كم أسبوع مدة الفصل الدراسي؟",
+    "expected_articles": [
+      1
+    ],
+    "note": "تعريف الفصل الدراسي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q65",
+    "question": "وش هو المتطلب السابق؟",
+    "expected_articles": [
+      1
+    ],
+    "note": "تعريف المتطلب السابق.",
+    "lang": "ar"
+  },
+  {
+    "id": "q66",
+    "question": "هل يقدر طالب من جامعة ثانية يدرس عندنا مقرر كزائر؟",
+    "expected_articles": [
+      20
+    ],
+    "note": "قبول الطالب الزائر من خارج الجامعة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q67",
+    "question": "أبغى أحول للجامعة من جامعة ثانية، هل تنعادل ساعاتي؟",
+    "expected_articles": [
+      19,
+      37
+    ],
+    "note": "التحويل من خارج الجامعة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q68",
+    "question": "هل فيه مقررات تنقدم عن بعد أو إلكتروني؟",
+    "expected_articles": [
+      12
+    ],
+    "note": "أنماط التعليم غير الحضوري.",
+    "lang": "ar"
+  },
+  {
+    "id": "q69",
+    "question": "هل أقدر أدرس تخصص فرعي مع تخصصي الرئيسي؟",
+    "expected_articles": [
+      14
+    ],
+    "note": "التخصص الرئيس والفرعي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q70",
+    "question": "وش هو برنامج التجسير؟",
+    "expected_articles": [
+      18,
+      1
+    ],
+    "note": "إكمال الدراسة (التجسير).",
+    "lang": "ar"
+  },
+  {
+    "id": "q71",
+    "question": "هل فيه دراسة بدوام جزئي؟",
+    "expected_articles": [
+      13
+    ],
+    "note": "الدراسة بنظام الدوام الجزئي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q72",
+    "question": "عندي إعاقة، هل فيه خدمات أو تسهيلات؟",
+    "expected_articles": [
+      27
+    ],
+    "note": "خدمات الطلاب ذوي الإعاقة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q73",
+    "question": "من متى تطبق هذه اللائحة؟",
+    "expected_articles": [
+      73
+    ],
+    "note": "بدء العمل باللائحة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q74",
+    "question": "مين يقر التقويم الدراسي؟",
+    "expected_articles": [
+      9
+    ],
+    "note": "إقرار التقويم الدراسي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q75",
+    "question": "What attendance percentage do I need to sit the final exam?",
+    "expected_articles": [
+      25
+    ],
+    "note": "Attendance of 75% of contact hours.",
+    "lang": "en"
+  },
+  {
+    "id": "q76",
+    "question": "Can the denial from the final exam be lifted if I have an excuse?",
+    "expected_articles": [
+      26
+    ],
+    "note": "Lifting the denial with an accepted excuse.",
+    "lang": "en"
+  },
+  {
+    "id": "q77",
+    "question": "What is the maximum number of credit hours I can register in a semester?",
+    "expected_articles": [
+      24
+    ],
+    "note": "Term load limits.",
+    "lang": "en"
+  },
+  {
+    "id": "q78",
+    "question": "How many courses can I withdraw from in one semester?",
+    "expected_articles": [
+      56
+    ],
+    "note": "Course withdrawal, two at most.",
+    "lang": "en"
+  },
+  {
+    "id": "q79",
+    "question": "Can I postpone my studies for a semester?",
+    "expected_articles": [
+      54
+    ],
+    "note": "Postponement.",
+    "lang": "en"
+  },
+  {
+    "id": "q80",
+    "question": "How many academic warnings lead to dismissal?",
+    "expected_articles": [
+      58
+    ],
+    "note": "Two consecutive warnings.",
+    "lang": "en"
+  },
+  {
+    "id": "q81",
+    "question": "What GPA do I need for first-class honors?",
+    "expected_articles": [
+      47
+    ],
+    "note": "First-class honors from 4.75.",
+    "lang": "en"
+  },
+  {
+    "id": "q82",
+    "question": "How do I request an alternative exam if I missed the final with an excuse?",
+    "expected_articles": [
+      32
+    ],
+    "note": "Alternative exam.",
+    "lang": "en"
+  },
+  {
+    "id": "q83",
+    "question": "Can I repeat a course to improve my GPA?",
+    "expected_articles": [
+      34
+    ],
+    "note": "Repeating a course.",
+    "lang": "en"
+  },
+  {
+    "id": "q84",
+    "question": "How do I appeal a grade?",
+    "expected_articles": [
+      65
+    ],
+    "note": "Grade objection within five working days.",
+    "lang": "en"
+  },
+  {
+    "id": "q85",
+    "question": "How can I transfer from one major to another within my college?",
+    "expected_articles": [
+      38
+    ],
+    "note": "Internal transfer.",
+    "lang": "en"
+  },
+  {
+    "id": "q86",
+    "question": "I studied a course at another university; how is it credited?",
+    "expected_articles": [
+      37
+    ],
+    "note": "Equivalency of external courses.",
+    "lang": "en"
+  },
+  {
+    "id": "q87",
+    "question": "How do I get re-enrolled after my registration was cancelled?",
+    "expected_articles": [
+      60
+    ],
+    "note": "Re-enrolment.",
+    "lang": "en"
+  },
+  {
+    "id": "q88",
+    "question": "What happens if I am absent from the final exam without an excuse?",
+    "expected_articles": [
+      31
+    ],
+    "note": "Zero in the final exam.",
+    "lang": "en"
+  },
+  {
+    "id": "q89",
+    "question": "What is the minimum GPA required to graduate?",
+    "expected_articles": [
+      62
+    ],
+    "note": "Graduation requirements.",
+    "lang": "en"
+  },
+  {
+    "id": "q90",
+    "question": "Is there a summer semester?",
+    "expected_articles": [
+      8
+    ],
+    "note": "Two semesters and an optional summer term.",
+    "lang": "en"
+  },
+  {
+    "id": "q91",
+    "question": "Can I have more than two final exams on the same day?",
+    "expected_articles": [
+      30
+    ],
+    "note": "At most two finals a day.",
+    "lang": "en"
   }
 ]

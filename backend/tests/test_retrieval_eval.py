@@ -43,11 +43,13 @@ def fake_search(table):
 # --- golden set -----------------------------------------------------------
 
 
-def test_shipped_golden_set_has_the_ten_questions():
+def test_shipped_golden_set_keeps_the_first_ten_and_has_ninety():
     questions = ev.load_questions()
 
-    assert [question.id for question in questions] == [f"q{i}" for i in range(1, 11)]
-    assert {question.id: question.expected_articles for question in questions} == {
+    assert len(questions) == 90
+    assert len({question.id for question in questions}) == 90
+    first_ten = {question.id: question.expected_articles for question in questions[:10]}
+    assert first_ten == {
         "q1": (25, 26),
         "q2": (32,),
         "q3": (54,),
@@ -61,6 +63,28 @@ def test_shipped_golden_set_has_the_ten_questions():
     }
     assert all(question.question for question in questions)
     assert all(question.note for question in questions)
+    assert all(1 <= article <= 73 for q in questions for article in q.expected_articles)
+    assert {question.lang for question in questions} == {"ar", "en"}
+
+
+def test_an_unknown_language_is_rejected(tmp_path):
+    path = tmp_path / "questions.json"
+    path.write_text(
+        json.dumps([{"id": "q1", "question": "x", "expected_articles": [8], "lang": "fr"}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="lang"):
+        ev.load_questions(path)
+
+
+def test_hit_rates_are_reported_per_language():
+    rows = [
+        ev.Row(ev.Question("q1", "a", (1,), lang="ar"), 1, (1,), 1.0),
+        ev.Row(ev.Question("q2", "b", (1,), lang="en"), None, (2,), 1.0),
+    ]
+    by_lang = ev.summarize_by_lang(rows)
+    assert by_lang["ar"]["hit@1"] == 1.0
+    assert by_lang["en"]["hit@5"] == 0.0
 
 
 def test_golden_set_ids_are_unique(tmp_path):

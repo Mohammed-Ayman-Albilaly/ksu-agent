@@ -12,11 +12,12 @@ model, parse its reply and cite the articles. For each question the run records
 * the latency of the whole pipeline call, in milliseconds,
 * the estimated cost of the model call, from the prices in chat.toml.
 
-One extra question is appended to the golden set: "متى حفل التخرج؟" (when is the
-graduation ceremony?). The regulation does not answer it, so the pipeline must
-return the fixed fallback text with no citations. That case is reported on its
-own line, because a fallback is a correct answer there while a fallback on a
-golden question is a miss.
+The ten questions in eval/questions_unanswerable.json are appended to the golden
+set: questions the regulation does not answer ("متى حفل التخرج؟", campus services,
+questions outside the university). For each of them the pipeline must return the
+fixed fallback text with no citations. They are reported on their own line,
+because a fallback is a correct answer there while a fallback on a golden
+question is a miss.
 
 The run ends with citation_presence, expected_article_cited, the median and p95
 latency, and the estimated cost of the run. Answering is non-deterministic, so
@@ -37,6 +38,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import time
@@ -58,12 +60,14 @@ import run_retrieval_eval  # noqa: E402  (golden-set loader, same eval package)
 Question = run_retrieval_eval.Question
 
 DEFAULT_QUESTIONS = REPO_ROOT / "eval" / "questions_regulation.json"
+DEFAULT_UNANSWERABLE = REPO_ROOT / "eval" / "questions_unanswerable.json"
 DEFAULT_K = retrieve.DEFAULT_K
 
 # The regulation says nothing about a graduation ceremony, so this must come back
-# as the fixed fallback text with no citations. It is not in the golden JSON file:
-# that file holds questions the regulation answers, and run_retrieval_eval.py reads
-# the same file for its hit@k.
+# as the fixed fallback text with no citations. It is the first entry of
+# questions_unanswerable.json, kept here for the tests. Unanswerable questions are
+# not in the golden file: that file holds questions the regulation answers, and
+# run_retrieval_eval.py reads it for its hit@k.
 UNANSWERABLE_QUESTION = Question(
     id="q11",
     question="متى حفل التخرج؟",
@@ -130,9 +134,41 @@ class MeteredClient:
         return self.usages[position:]
 
 
-def load_questions(path: Path = DEFAULT_QUESTIONS) -> list[Question]:
-    """The golden questions, with the unanswerable question last."""
-    return [*run_retrieval_eval.load_questions(path), UNANSWERABLE_QUESTION]
+def load_unanswerable(path: Path = DEFAULT_UNANSWERABLE) -> list[Question]:
+    """The questions the regulation does not answer; each must have no expected article."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(f"{path}: expected a non-empty list of questions")
+
+    questions: list[Question] = []
+    for position, item in enumerate(raw, start=1):
+        if not item.get("id") or not item.get("question"):
+            raise ValueError(f"{path}: item {position} is missing id or question")
+        if item.get("expected_articles", []) != []:
+            raise ValueError(f"{path}: {item['id']} is unanswerable but names articles")
+        question = Question(
+            id=str(item["id"]),
+            question=str(item["question"]),
+            expected_articles=(),
+            note=str(item.get("note", "")),
+            lang=str(item.get("lang", "ar")),
+        )
+        # The shipped first entry is the constant itself, so the tests can name it.
+        questions.append(UNANSWERABLE_QUESTION if question == UNANSWERABLE_QUESTION else question)
+    return questions
+
+
+def load_questions(
+    path: Path = DEFAULT_QUESTIONS, unanswerable_path: Path = DEFAULT_UNANSWERABLE
+) -> list[Question]:
+    """The golden questions, with the unanswerable questions last."""
+    golden = run_retrieval_eval.load_questions(path)
+    unanswerable = load_unanswerable(unanswerable_path)
+    ids = [question.id for question in [*golden, *unanswerable]]
+    duplicates = sorted({qid for qid in ids if ids.count(qid) > 1})
+    if duplicates:
+        raise ValueError(f"duplicate ids across the two files: {', '.join(duplicates)}")
+    return [*golden, *unanswerable]
 
 
 def percentile(values: Sequence[float], fraction: float) -> float:

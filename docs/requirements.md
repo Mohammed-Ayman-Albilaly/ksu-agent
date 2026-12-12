@@ -21,7 +21,7 @@ Criteria (week 6): **correct**, **complete**, **consistent**, **feasible**, **te
 | ID | Requirement | Priority | Phase | Status (traceability) |
 | :--- | :--- | :--- | :--- | :--- |
 | US-01 | Ask a regulation question in Arabic or English; get an answer citing the article and URL | 1 | 1 | Partial: Arabic done; English answer not measured |
-| US-02 | Say "I don't know" and name the responsible office instead of guessing; decline out-of-scope | 1 | 1 | Partial: fallback done; the set has 1 unanswerable question, not 10 |
+| US-02 | Say "I don't know" and name the responsible office instead of guessing; decline out-of-scope | 1 | 1 | Partial: fallback done; 10 unanswerable questions in the set, answer run on them not yet measured |
 | US-03 | View a major's study plan by level: codes, names, hours, prerequisites | 1 | 1 | Done for 7 CCIS plans |
 | US-04 | Look up a course's exact prerequisite | 1 | 1 | Partial: no nearest-code suggestion for an unknown code |
 | US-05 | Exact dates of academic calendar events | 1 | 1 | Done |
@@ -46,7 +46,7 @@ features, in each [`docs/specs/*/SPEC.md`](specs/README.md).
 
 | ID | Requirement (as corrected) | How it is verified | Status |
 | :--- | :--- | :--- | :--- |
-| NFR-01 Accuracy | ≥ 85% of regulation questions retrieve the expected article in the top 5 and cite it, on the evaluation set | `run_retrieval_eval.py`, `run_answer_eval.py` | Not met: hit@5 0.80 on 10 questions |
+| NFR-01 Accuracy | ≥ 85% of regulation questions retrieve the expected article in the top 5 and cite it, on the evaluation set | `run_retrieval_eval.py`, `run_answer_eval.py` | Not measured on the 100-question set (hybrid run pending); was hit@5 0.80 on 10 questions |
 | NFR-02 Traceability | 100% of regulation answers cite title, article and URL | `run_answer_eval.py` | Met |
 | NFR-03 Performance | Median time to the first streamed token < 5 s; p95 full answer < 10 s | Timed run against staging | Not measured |
 | NFR-04 Language | Every feature works in Arabic and English | Per story, tests in both languages | Partial |
@@ -75,12 +75,11 @@ features, in each [`docs/specs/*/SPEC.md`](specs/README.md).
 | C-10 | Edugate day codes | Correct (an assumption) | The contract assumed 1 = Sunday without a source | Confirmed on a real Edugate schedule on 2026-11-20 |
 | C-11 | US-10 | Feasible | "Run the evaluation set on every change" needs the model key in CI | The router evaluation runs in CI on every change; retrieval and answer evaluations stay manual until a CI secret is approved |
 | C-12 | NFR-09, TF-03 | Traceable | Required a secret scan and CI, but no file implemented them | `.github/workflows/ci.yml`: three test suites, coverage gate, gitleaks |
-| C-13 | US-01 AC-02, US-02 AC-03 | Testable (evidence missing) | The criteria are testable, but the evaluation set has no English question and one unanswerable question | Open: extend the set (English questions, 10 unanswerable) before M4 |
+| C-13 | US-01 AC-02, US-02 AC-03, NFR-01 | Testable (evidence missing) | The criteria are testable, but the evaluation set had 10 questions, no English question and one unanswerable question | Set grown to 100 on 2026-12-12: 90 answerable (17 English), 10 unanswerable (3 English); per-language hit@k reported ([eval baseline](eval-baseline.md)) |
 
 ## Open items
 
-- C-13 and NFR-01: grow the evaluation set toward Sprint 0's 100 questions, with English
-  and unanswerable questions.
+- NFR-01: run hybrid retrieval and the answer run on the 100-question set and record them.
 - NFR-03, NFR-05, NFR-10: not measured yet.
 - NFR-11: turn on branch protection on `main` so the CI checks and one review are required.
 - Phase 3 requirements (US-15 to US-18, NFR-08) are unchanged and not started.

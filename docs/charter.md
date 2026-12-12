@@ -48,7 +48,7 @@ or other universities; an official Edugate/LMS integration unless KSU grants acc
 
 | Measure | Target (Sprint 0) | Where it stands |
 | :--- | :--- | :--- |
-| Answer accuracy | ≥ 85% correct on a 100-question evaluation set | Not met: the set has 10 questions; hybrid retrieval hit@5 0.80 ([eval baseline](eval-baseline.md)) |
+| Answer accuracy | ≥ 85% correct on a 100-question evaluation set | The 100-question set exists (90 answerable, 10 unanswerable, 20 English); the hybrid and answer runs on it are pending ([eval baseline](eval-baseline.md)) |
 | Citations | 100% of knowledge answers cite title, article and URL | Met for regulation answers; checked by `run_answer_eval.py` |
 | Latency | Median < 5 s, p95 < 10 s | Not measured end to end |
 | Privacy | 0 KSU passwords on our servers; personal data only after consent, never logged | Met and tested ([privacy evidence](phase2-privacy-evidence.md)) |

@@ -128,20 +128,52 @@ def make_row(qid, expected, cited=(), *, used_fallback=False, latency_ms=100.0,
 # --- the question set -----------------------------------------------------
 
 
-def test_the_run_holds_the_golden_questions_plus_the_unanswerable_one():
+def test_the_run_holds_ninety_golden_and_ten_unanswerable_questions():
     questions = ev.load_questions()
 
-    assert [question.id for question in questions] == [
-        f"q{i}" for i in range(1, 12)
-    ]
-    assert questions[-1] is ev.UNANSWERABLE_QUESTION
-    assert questions[-1].question == "متى حفل التخرج؟"
-    assert questions[-1].expected_articles == ()
+    assert len(questions) == 100
+    assert sorted(int(question.id[1:]) for question in questions) == list(range(1, 101))
+    golden, unanswerable = questions[:90], questions[90:]
+    assert all(question.expected_articles for question in golden)
+    assert all(question.expected_articles == () for question in unanswerable)
+    assert unanswerable[0] is ev.UNANSWERABLE_QUESTION
+    assert unanswerable[0].question == "متى حفل التخرج؟"
+
+
+def test_the_set_has_english_questions_on_both_sides():
+    questions = ev.load_questions()
+    assert sum(question.lang == "en" for question in questions[:90]) >= 15
+    assert sum(question.lang == "en" for question in questions[90:]) >= 3
+
+
+def test_an_unanswerable_question_with_an_article_is_rejected(tmp_path):
+    path = tmp_path / "unanswerable.json"
+    path.write_text(
+        json.dumps([{"id": "u1", "question": "x", "expected_articles": [8]}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="names articles"):
+        ev.load_unanswerable(path)
+
+
+def test_an_id_in_both_files_is_rejected(tmp_path):
+    golden = tmp_path / "golden.json"
+    golden.write_text(
+        json.dumps([{"id": "q1", "question": "x", "expected_articles": [8]}]),
+        encoding="utf-8",
+    )
+    unanswerable = tmp_path / "unanswerable.json"
+    unanswerable.write_text(
+        json.dumps([{"id": "q1", "question": "y", "expected_articles": []}]),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate ids"):
+        ev.load_questions(golden, unanswerable)
 
 
 def test_the_golden_file_itself_is_unchanged():
     """The unanswerable question is added by the eval, not written to the file."""
-    assert len(run_retrieval_eval.load_questions()) == 10
+    assert len(run_retrieval_eval.load_questions()) == 90
 
 
 # --- scoring --------------------------------------------------------------

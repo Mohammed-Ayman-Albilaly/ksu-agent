@@ -32,6 +32,41 @@ that miss at k=5 are the same two: their wording is dialect, and neither embedde
 finds the article the regulation words differently. That is a corpus and query-set
 limit, not an embedder one.
 
+## The 100-question set (2026-12-12)
+
+The set grew from 10 + 1 to the 100 questions Sprint 0 planned (NFR-01, US-10):
+
+| File | Questions | Arabic | English |
+| :--- | ---: | ---: | ---: |
+| `eval/questions_regulation.json` (answerable, each with its articles) | 90 | 73 | 17 |
+| `eval/questions_unanswerable.json` (must return the fallback, no citation) | 10 | 7 | 3 |
+
+The first ten questions are unchanged. The new ones cover articles 1, 8–9, 12–14, 18–20,
+23–49, 52–62, 65–67 and 73, in student wording, and every expected article was checked
+against the text of ref-01. The unanswerable ones are campus services the regulation does
+not cover (stipend, parking, housing, library, gym, bus, e-mail password) and three
+questions outside the university.
+
+Lexical (BM25), the only mode that runs without the embedding key, on the new set:
+
+| Metric | All 90 | Arabic (73) | English (17) |
+| :--- | :--- | :--- | :--- |
+| hit@1 | 0.32 | 0.40 | 0.00 |
+| hit@3 | 0.48 | 0.59 | 0.00 |
+| hit@5 | 0.53 | 0.66 | 0.00 |
+
+On the first ten questions this run gives 0.30 / 0.50 / 0.50, the same as the lexical
+column above, so the larger set did not change how the old questions are scored. English
+scores 0 lexically because the regulation is Arabic and BM25 matches words; English
+questions depend entirely on the dense half of hybrid retrieval. **Hybrid and the answer
+run on the 100 questions are not measured yet**: they need the gateway key and the
+Postgres index, and are run with
+
+```bash
+python eval/run_retrieval_eval.py --source-id ref-01 --mode hybrid --backend postgres
+python eval/run_answer_eval.py --source-id ref-01 --backend postgres
+```
+
 ## Answers — `eval/run_answer_eval.py`
 
 11 questions, k=5, `DeepSeek-V4.1-Flash` on the gateway.
