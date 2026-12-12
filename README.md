@@ -22,6 +22,9 @@ LMS pages read in their browser. How to run it: `backend/README.md`, `frontend/R
 | AI use: what was asked, changed and verified | [`AI_USE_DISCLOSURE.md`](AI_USE_DISCLOSURE.md) |
 | The exact prompts | [`docs/prompts/`](docs/prompts/) |
 | Review passes of agent work | [`docs/REVIEW.md`](docs/REVIEW.md) |
+| Review rubric (PASS / WARN / FAIL) | [`docs/review-rubric.md`](docs/review-rubric.md) |
+| Security review | [`docs/security-review.md`](docs/security-review.md) |
+| Agent output vs. reviewed fix, commit by commit | [`docs/two-commit-trail.md`](docs/two-commit-trail.md) |
 | CI: tests, coverage gate, secret scan | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 | Mutation testing of the facts module | [`docs/mutation-report.md`](docs/mutation-report.md) |
 | Evaluation sets and baselines | [`eval/`](eval/README.md), [`docs/eval-baseline.md`](docs/eval-baseline.md) |
