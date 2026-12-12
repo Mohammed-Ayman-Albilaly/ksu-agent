@@ -21,7 +21,7 @@ Criteria (week 6): **correct**, **complete**, **consistent**, **feasible**, **te
 | ID | Requirement | Priority | Phase | Status (traceability) |
 | :--- | :--- | :--- | :--- | :--- |
 | US-01 | Ask a regulation question in Arabic or English; get an answer citing the article and URL | 1 | 1 | Partial: Arabic done; English answer not measured |
-| US-02 | Say "I don't know" and name the responsible office instead of guessing; decline out-of-scope | 1 | 1 | Partial: fallback done; 10 unanswerable questions in the set, answer run on them not yet measured |
+| US-02 | Say "I don't know" and name the responsible office instead of guessing; decline out-of-scope | 1 | 1 | AC-03 met: 10/10 unanswerable questions return the fallback with no citation |
 | US-03 | View a major's study plan by level: codes, names, hours, prerequisites | 1 | 1 | Done for 7 CCIS plans |
 | US-04 | Look up a course's exact prerequisite | 1 | 1 | Partial: no nearest-code suggestion for an unknown code |
 | US-05 | Exact dates of academic calendar events | 1 | 1 | Done |
@@ -46,9 +46,9 @@ features, in each [`docs/specs/*/SPEC.md`](specs/README.md).
 
 | ID | Requirement (as corrected) | How it is verified | Status |
 | :--- | :--- | :--- | :--- |
-| NFR-01 Accuracy | ≥ 85% of regulation questions retrieve the expected article in the top 5 and cite it, on the evaluation set | `run_retrieval_eval.py`, `run_answer_eval.py` | Not measured on the 100-question set (hybrid run pending); was hit@5 0.80 on 10 questions |
+| NFR-01 Accuracy | ≥ 85% of regulation questions retrieve the expected article in the top 5 and cite it, on the evaluation set | `run_retrieval_eval.py`, `run_answer_eval.py` | Not met: expected article cited on 66/90 (0.73) of the 100-question set, 2026-12-12 |
 | NFR-02 Traceability | 100% of regulation answers cite title, article and URL | `run_answer_eval.py` | Met |
-| NFR-03 Performance | Median time to the first streamed token < 5 s; p95 full answer < 10 s | Timed run against staging | Not measured |
+| NFR-03 Performance | Median time to the first streamed token < 5 s; p95 full answer < 10 s | Timed run against staging | Partial: answer pipeline median 3.7 s, p95 14.2 s on 100 questions (p95 not met); API end to end not measured |
 | NFR-04 Language | Every feature works in Arabic and English | Per story, tests in both languages | Partial |
 | NFR-05 Usability | Works from 360 px to desktop; 3 students finish 5 tasks unaided | Usability session; Playwright | Not done |
 | NFR-06 Credentials | 0 KSU passwords sent to or stored on our servers | `manifest.test.ts`, privacy audit | Met |
@@ -79,7 +79,9 @@ features, in each [`docs/specs/*/SPEC.md`](specs/README.md).
 
 ## Open items
 
-- NFR-01: run hybrid retrieval and the answer run on the 100-question set and record them.
-- NFR-03, NFR-05, NFR-10: not measured yet.
+- NFR-01: expected article cited 0.73 on 100 questions against a 0.85 target; record the
+  hybrid retrieval run per language to see whether the misses are retrieval or wording.
+- NFR-03: p95 14.2 s; find the slow questions in the answer run.
+- NFR-05, NFR-10: not measured yet.
 - NFR-11: turn on branch protection on `main` so the CI checks and one review are required.
 - Phase 3 requirements (US-15 to US-18, NFR-08) are unchanged and not started.

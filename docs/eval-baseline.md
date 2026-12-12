@@ -47,6 +47,26 @@ against the text of ref-01. The unanswerable ones are campus services the regula
 not cover (stipend, parking, housing, library, gym, bus, e-mail password) and three
 questions outside the university.
 
+Answer run on all 100 questions (2026-12-12, `--backend postgres`, k=5,
+`DeepSeek-V4.1-Flash`):
+
+| Metric | Value | Target |
+| :--- | :--- | :--- |
+| citation_presence | 69/100 (0.69) | — |
+| expected_article_cited | 66/90 (0.73) | ≥ 0.85 (NFR-01): **not met** |
+| unanswerable → fallback, no citation | 10/10 | ≥ 9/10 (US-02 AC-03): **met** |
+| latency median | 3675 ms | < 5 s (NFR-03): met for the pipeline |
+| latency p95 | 14195 ms | < 10 s (NFR-03): **not met** |
+| estimated cost | $0.094 for 100 calls | < 100 SAR / month (NFR-12) |
+
+On the old 10 + 1 the same run gave 0.80 expected-article and a 1.6 s median; the larger
+set is harder (more articles, dialect and English wording), so 0.73 is the honest figure
+for NFR-01 now. Latency is the eval script calling the pipeline directly, not the API end
+to end. Of the 90 answerable questions, 66 cited an expected article and 69 of all 100
+answers carried any citation, so most misses came back without a citation rather than
+with a wrong one. The hybrid retrieval run on the same set (hit@k per language) is still
+to be recorded.
+
 Lexical (BM25), the only mode that runs without the embedding key, on the new set:
 
 | Metric | All 90 | Arabic (73) | English (17) |
@@ -58,9 +78,8 @@ Lexical (BM25), the only mode that runs without the embedding key, on the new se
 On the first ten questions this run gives 0.30 / 0.50 / 0.50, the same as the lexical
 column above, so the larger set did not change how the old questions are scored. English
 scores 0 lexically because the regulation is Arabic and BM25 matches words; English
-questions depend entirely on the dense half of hybrid retrieval. **Hybrid and the answer
-run on the 100 questions are not measured yet**: they need the gateway key and the
-Postgres index, and are run with
+questions depend entirely on the dense half of hybrid retrieval. The hybrid retrieval run and
+the answer run (results above) need the gateway key and the Postgres index:
 
 ```bash
 python eval/run_retrieval_eval.py --source-id ref-01 --mode hybrid --backend postgres
