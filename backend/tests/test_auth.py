@@ -1,12 +1,19 @@
-"""Tests for /auth/* — a temporary SQLite file and a fake mailer, so no network.
+"""Tests for /auth/* — a fake mailer, so no network, on both account stores.
 
 Covers the contract in docs/api-contract.md (register, login, logout, me, cookie
 session, short error codes) with email verification off, which is the shipped
 setting, and the one-time-code flow with it switched on.
+
+Every test runs on the SQLite store (a temporary file) and on the Postgres store. The
+Postgres run needs TEST_DATABASE_URL and is skipped without it; it never reads
+DATABASE_URL. Each Postgres test gets its own schema holding the tables of
+backend/db/002_auth.sql, dropped afterwards.
 """
 
 import dataclasses
-import sqlite3
+import os
+import uuid
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +22,10 @@ from app import main
 from app.auth import config as auth_config
 from app.auth import routes
 from app.auth.store import AuthStore
+from app.auth.store_pg import PostgresAuthStore
+
+AUTH_SQL = Path(__file__).resolve().parents[1] / "db" / "002_auth.sql"
+TEST_DSN_ENV = "TEST_DATABASE_URL"
 
 EMAIL = "444100001@student.ksu.edu.sa"
 PASSWORD = "Secret123"
@@ -39,7 +50,35 @@ class FakeMailer:
 
 
 @pytest.fixture
-def auth(tmp_path, monkeypatch):
+def pg_schema():
+    """A fresh schema with the auth tables, on TEST_DATABASE_URL; dropped afterwards."""
+    dsn = os.environ.get(TEST_DSN_ENV, "").strip()
+    if not dsn:
+        pytest.skip(f"{TEST_DSN_ENV} is not set")
+    import psycopg
+
+    schema = f"auth_test_{uuid.uuid4().hex[:12]}"
+    sql = AUTH_SQL.read_text(encoding="utf-8").replace("public.", f"{schema}.")
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute(f"CREATE SCHEMA {schema}")
+        conn.execute(sql)
+    yield dsn, schema
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def make_store(request, tmp_path):
+    """make_store() -> a store of the parametrised backend; each call is a new instance
+    on the same data, as after a restart."""
+    if request.param == "sqlite":
+        return lambda: AuthStore(tmp_path / "auth.sqlite3")
+    dsn, schema = request.getfixturevalue("pg_schema")
+    return lambda: PostgresAuthStore(dsn, schema=schema)
+
+
+@pytest.fixture
+def auth(tmp_path, monkeypatch, make_store):
     """make(verification=False) -> (TestClient, mailer, store, clock dict)."""
 
     def make(verification=False):
@@ -48,7 +87,7 @@ def auth(tmp_path, monkeypatch):
             email_verification=verification,
             db_path=tmp_path / "auth.sqlite3",
         )
-        store = AuthStore(config.db_path)
+        store = make_store()
         mailer = FakeMailer()
         now = {"t": 1_800_000_000}
 
@@ -198,8 +237,7 @@ def test_session_token_is_not_stored_in_plain_text(auth):
     client, _mailer, store, _now = auth()
     register(client)
     token = client.cookies.get("ksu_session")
-    with sqlite3.connect(store.db_path) as conn:
-        hashes = [row[0] for row in conn.execute("SELECT token_hash FROM sessions")]
+    hashes = store.session_hashes()
     assert token not in hashes and len(hashes) == 1
 
 
@@ -464,3 +502,14 @@ def test_chat_401_carries_cors_headers_for_the_front_end(auth, monkeypatch, tmp_
 def test_cookie_secure_can_be_set_by_the_environment(monkeypatch, value, expected):
     monkeypatch.setenv("AUTH_COOKIE_SECURE", value)
     assert auth_config.load_config().cookie_secure is expected
+
+
+def test_a_session_survives_a_new_store_instance(auth, make_store, monkeypatch):
+    """A restart (a new store on the same data) keeps the student signed in."""
+    client, _mailer, _store, _now = auth()
+    register(client)
+    assert client.get("/auth/me").status_code == 200
+
+    monkeypatch.setattr(routes, "get_store", make_store)
+
+    assert client.get("/auth/me").status_code == 200

@@ -1,8 +1,9 @@
 """SQLite storage for users, sessions and verification codes.
 
 One small file (auth.toml: db_path, under the git-ignored data/private/). It uses
-only the standard library, so no database server is needed during development; the
-same three tables can move to PostgreSQL later without changing the routes.
+only the standard library, so no database server is needed during development. The
+same three tables live in Postgres for a deployment (app/auth/store_pg.py,
+backend/db/002_auth.sql), chosen with AUTH_BACKEND, without changing the routes.
 """
 
 from __future__ import annotations
@@ -170,6 +171,11 @@ class AuthStore:
     def delete_session(self, token_hash: str) -> None:
         with closing(self._connect()) as conn, conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+    def session_hashes(self) -> list[str]:
+        """Every stored session's token hash: for tests and audits, never the token."""
+        with closing(self._connect()) as conn:
+            return [row[0] for row in conn.execute("SELECT token_hash FROM sessions")]
 
     # --- verification codes ---------------------------------------------
 
