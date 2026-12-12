@@ -11,6 +11,9 @@ LMS pages read in their browser. How to run it: `backend/README.md`, `frontend/R
 
 | Artefact | File |
 | :--- | :--- |
+| Project charter | [`docs/charter.md`](docs/charter.md) |
+| Requirements and correction log | [`docs/requirements.md`](docs/requirements.md) |
+| Architecture: two options and the trade-off matrix | [`docs/architecture.md`](docs/architecture.md) |
 | Project rules for every coding assistant | [`AGENTS.md`](AGENTS.md) |
 | One spec per feature | [`docs/specs/`](docs/specs/README.md) |
 | Architecture decisions | [`docs/adr/`](docs/adr/) and [`docs/DECISIONS.md`](docs/DECISIONS.md) |
@@ -19,6 +22,8 @@ LMS pages read in their browser. How to run it: `backend/README.md`, `frontend/R
 | AI use: what was asked, changed and verified | [`AI_USE_DISCLOSURE.md`](AI_USE_DISCLOSURE.md) |
 | The exact prompts | [`docs/prompts/`](docs/prompts/) |
 | Review passes of agent work | [`docs/REVIEW.md`](docs/REVIEW.md) |
+| CI: tests, coverage gate, secret scan | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Mutation testing of the facts module | [`docs/mutation-report.md`](docs/mutation-report.md) |
 | Evaluation sets and baselines | [`eval/`](eval/README.md), [`docs/eval-baseline.md`](docs/eval-baseline.md) |
 | API contract | [`docs/api-contract.md`](docs/api-contract.md) |
 | State and next steps | [`HANDOFF.md`](HANDOFF.md) |
