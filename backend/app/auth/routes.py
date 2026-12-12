@@ -39,6 +39,7 @@ from app.auth import security
 from app.auth.config import AuthConfig, load_config, load_smtp_settings
 from app.auth.mailer import Mailer, SmtpMailer
 from app.auth.store import AuthStore, User
+from app.auth.store_pg import PostgresAuthStore, auth_backend
 
 LOGGER = logging.getLogger(__name__)
 
@@ -65,7 +66,14 @@ def get_config() -> AuthConfig:
 
 
 @lru_cache
-def get_store() -> AuthStore:
+def get_store() -> AuthStore | PostgresAuthStore:
+    """The account store: Postgres when AUTH_BACKEND=postgres, else the SQLite file.
+
+    A deployment on a disk that is wiped (Render's free plan) sets postgres, so an
+    account survives a deploy, a restart and a wake from idle.
+    """
+    if auth_backend() == "postgres":
+        return PostgresAuthStore()
     return AuthStore(get_config().db_path)
 
 

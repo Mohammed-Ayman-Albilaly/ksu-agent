@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,9 +44,15 @@ CONNECT_TIMEOUT_SECONDS = 15
 # A literal, not a parameter: SET is a utility statement and takes no parameter.
 STATEMENT_TIMEOUT_SQL = "SET statement_timeout = 60000"
 
-# The tables this migration is verified against, and how to count each one. The
-# names are literals rather than identifiers built from a parameter, so no query
-# here is assembled from a value.
+# The tables a migration is verified against are the ones its file declares with
+# "CREATE TABLE IF NOT EXISTS public.<name>" (001_chunks.sql: chunks and index_meta;
+# 002_auth.sql: the app_* account tables). A name only reaches a count query after it
+# matched TABLE_NAME, so no query here is assembled from an unchecked value.
+DEFAULT_TABLES = ("chunks", "index_meta")
+TABLE_DECLARATION = re.compile(
+    r"CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+public\.([a-z_][a-z0-9_]*)", re.IGNORECASE
+)
+TABLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 VERIFY_SQL = """
 SELECT c.relname,
        c.relrowsecurity,
@@ -54,12 +61,25 @@ FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace
 LEFT JOIN pg_attribute a
        ON a.attrelid = c.oid AND a.attname = 'embedding' AND a.attnum > 0
-WHERE n.nspname = 'public' AND c.relname IN ('chunks', 'index_meta')
+WHERE n.nspname = 'public' AND c.relname = ANY(%s)
 """
-COUNT_SQL = {
-    "chunks": "SELECT count(*) FROM public.chunks",
-    "index_meta": "SELECT count(*) FROM public.index_meta",
-}
+
+
+def declared_tables(sql: str) -> tuple[str, ...]:
+    """The public tables a migration file creates, in file order, each once."""
+    names: list[str] = []
+    for match in TABLE_DECLARATION.finditer(sql):
+        name = match.group(1).lower()
+        if name not in names:
+            names.append(name)
+    return tuple(names) or DEFAULT_TABLES
+
+
+def count_sql(name: str) -> str:
+    """The row count of one checked table name."""
+    if not TABLE_NAME.match(name):
+        raise ValueError(f"not a table name: {name!r}")
+    return f"SELECT count(*) FROM public.{name}"
 
 
 @dataclass(frozen=True)
@@ -150,20 +170,20 @@ def connect(dsn: str):
     )
 
 
-def table_states(cursor) -> list[TableState]:
-    """Row count, RLS flag and vector length of every table, in a fixed order."""
-    cursor.execute(VERIFY_SQL)
+def table_states(cursor, names: tuple[str, ...] = DEFAULT_TABLES) -> list[TableState]:
+    """Row count, RLS flag and vector length of each named table, in that order."""
+    cursor.execute(VERIFY_SQL, (list(names),))
     found = {
         name: (bool(rls), int(dimensions) or None)
         for name, rls, dimensions in cursor.fetchall()
     }
 
     states: list[TableState] = []
-    for name in COUNT_SQL:
+    for name in names:
         if name not in found:
             raise RuntimeError(f"table {name} does not exist after the migration")
         rls, dimensions = found[name]
-        cursor.execute(COUNT_SQL[name])
+        cursor.execute(count_sql(name))
         row = cursor.fetchone()
         states.append(
             TableState(
@@ -195,18 +215,18 @@ def apply_schema(
         with conn.cursor() as cursor:
             cursor.execute(STATEMENT_TIMEOUT_SQL)
             cursor.execute(sql)
-            states = table_states(cursor)
+            states = table_states(cursor, declared_tables(sql))
         conn.commit()
     return states
 
 
 def format_states(states: list[TableState]) -> str:
     """The tables after the run, one row each: rows, RLS and vector length."""
-    lines = [f"{'table':<12}{'rows':>6}  {'rls':<5}{'vector'}"]
+    lines = [f"{'table':<18}{'rows':>6}  {'rls':<5}{'vector'}"]
     for state in states:
         rls = "on" if state.rls else "off"
         lines.append(
-            f"{state.name:<12}{state.rows:>6}  {rls:<5}{state.vector}"
+            f"{state.name:<18}{state.rows:>6}  {rls:<5}{state.vector}"
         )
     return "\n".join(lines)
 
