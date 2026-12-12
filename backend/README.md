@@ -90,6 +90,29 @@ empty (or blank) or over 1000 characters is a 422; a model or index failure is a
 so "the service is down" is never reported as "the regulation does not say". `article`
 is `null` for the annex chunk, which has no article number.
 
+## Accounts
+
+Accounts, sessions and email codes are kept by one of two stores, chosen with
+`AUTH_BACKEND` in `.env` (or the environment):
+
+- `sqlite` (default): `data/private/auth.sqlite3`, for local development.
+- `postgres`: the `DATABASE_URL` database, in the tables of
+  [`db/002_auth.sql`](db/002_auth.sql). A deployment on a disk that is wiped (Render's
+  free plan wipes it on every deploy, restart and wake from idle) must use this, or
+  every account is lost.
+
+Create the tables once (idempotent, safe to re-run):
+
+```bash
+python backend/scripts/apply_schema.py --sql backend/db/002_auth.sql
+```
+
+It prints each table with its row count and RLS (on, no policy: only the backend's own
+connection reads them). Passwords are stored as scrypt hashes, sessions as the SHA-256
+of their token, codes as digests, in either store. The auth tests run on both stores;
+the Postgres run needs `TEST_DATABASE_URL` (a throwaway database; it never reads
+`DATABASE_URL`) and is skipped without it.
+
 ## Study plans
 
 A study plan is a table — course code, title, credit hours, prerequisite — not prose retention,

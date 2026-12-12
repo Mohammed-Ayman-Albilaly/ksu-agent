@@ -10,8 +10,9 @@
 #   BACKEND_URL     the API's public URL, e.g. https://ksu-agent-api.onrender.com
 #
 # Free-plan limits: services sleep after ~15 minutes idle (first request then
-# takes about a minute), and the disk is reset on every deploy or restart, so
-# accounts in data/private/auth.sqlite3 do not survive a redeploy.
+# takes about a minute), and the disk is reset on every deploy or restart. That is
+# why accounts are kept in Postgres (AUTH_BACKEND=postgres, backend/db/002_auth.sql)
+# and not in data/private/auth.sqlite3.
 
 services:
   - type: web
@@ -29,6 +30,10 @@ services:
       - key: AUTH_COOKIE_SECURE
         value: "true"
       - key: INDEX_BACKEND
+        value: postgres
+      # Accounts live in the same Supabase database, so they survive a deploy,
+      # a restart and a wake from idle (the free disk is wiped on each).
+      - key: AUTH_BACKEND
         value: postgres
       - key: LLM_API_KEY
         sync: false
