@@ -56,17 +56,6 @@ _WEEKDAYS_AR = (
 )
 _WEEKDAYS_EN = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-# 1 = Sunday ... 7 = Saturday, as the schedule tool numbers its days.
-DAY_NAMES = {
-    1: "الأحد",
-    2: "الاثنين",
-    3: "الثلاثاء",
-    4: "الأربعاء",
-    5: "الخميس",
-    6: "الجمعة",
-    7: "السبت",
-}
-
 # Kinds whose question is about the student's plan, not about a rule: no article is needed.
 KINDS_WITHOUT_REGULATION = ("plan_week", "exam_conflicts")
 
@@ -528,7 +517,8 @@ def _free_blocks(
     """The free blocks of one day before a due time, from the gaps between its classes.
 
     A block starts no earlier than DAY_START_MINUTES, ends at the next class or at the due time,
-    and is kept only when it is at least MIN_FREE_BLOCK_MINUTES long.
+    and is kept only when it is at least MIN_FREE_BLOCK_MINUTES long. A class that starts at or
+    after the due time ends the search: no block is suggested after the work is due.
     """
     until = due.hour * 60 + due.minute
     blocks: list[dict[str, Any]] = []
@@ -538,6 +528,8 @@ def _free_blocks(
         end = _minutes(slot.get("end"))
         if start is None or end is None:
             continue
+        if start >= until:
+            break
         if start > cursor and start - cursor >= MIN_FREE_BLOCK_MINUTES:
             blocks.append(_block_text(cursor, start))
         cursor = max(cursor, end)

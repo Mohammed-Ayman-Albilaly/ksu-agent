@@ -604,3 +604,24 @@ def test_a_missing_index_is_a_503(api, monkeypatch):
     response = client.post("/chat/with-data", json=_with_token({"message": QUESTION, "data": DATA}))
 
     assert response.status_code == 503
+
+
+def test_a_host_header_carrying_a_path_does_not_skip_the_size_check(api):
+    # Starlette rebuilds request.url from the Host header (PYSEC-2026-248), so a Host of
+    # "testserver/x" made request.url.path "/x/chat/with-data" while the router still
+    # dispatched "/chat/with-data". The check now reads the path the router uses.
+    client, fake, _searcher = api(content=reply(True, "الجواب (المادة 62)."))
+    data = {
+        "get_gpa": {**GPA, "as_of_term": "س" * 25_000},
+        "get_plan_progress": {**PLAN, "remaining_courses": []},
+    }
+
+    response = client.post(
+        "/chat/with-data",
+        json=_with_token({"message": QUESTION, "data": data}),
+        headers={"host": "testserver/x"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "data_too_large"}
+    assert fake.calls == []

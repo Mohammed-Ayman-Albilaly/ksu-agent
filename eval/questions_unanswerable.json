@@ -1,0 +1,72 @@
+[
+  {
+    "id": "q11",
+    "question": "متى حفل التخرج؟",
+    "expected_articles": [],
+    "note": "غير موجودة في اللائحة: يجب أن تعود بالنص الاحتياطي دون أي استشهاد.",
+    "lang": "ar"
+  },
+  {
+    "id": "q92",
+    "question": "كم مبلغ المكافأة الشهرية للطالب؟",
+    "expected_articles": [],
+    "note": "المكافأة لها لائحة أخرى.",
+    "lang": "ar"
+  },
+  {
+    "id": "q93",
+    "question": "وين أقرب موقف سيارات لكلية علوم الحاسب؟",
+    "expected_articles": [],
+    "note": "خدمات الحرم الجامعي.",
+    "lang": "ar"
+  },
+  {
+    "id": "q94",
+    "question": "كم رسوم السكن الجامعي؟",
+    "expected_articles": [],
+    "note": "السكن ليس في اللائحة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q95",
+    "question": "متى تفتح المكتبة المركزية يوم السبت؟",
+    "expected_articles": [],
+    "note": "مواعيد المكتبة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q96",
+    "question": "كيف أغير كلمة مرور الإيميل الجامعي؟",
+    "expected_articles": [],
+    "note": "دعم تقني.",
+    "lang": "ar"
+  },
+  {
+    "id": "q97",
+    "question": "What are the opening hours of the university gym?",
+    "expected_articles": [],
+    "note": "Campus services.",
+    "lang": "en"
+  },
+  {
+    "id": "q98",
+    "question": "Which bus route goes from the student housing to the main campus?",
+    "expected_articles": [],
+    "note": "Transport.",
+    "lang": "en"
+  },
+  {
+    "id": "q99",
+    "question": "وش أفضل مطعم في الرياض؟",
+    "expected_articles": [],
+    "note": "خارج نطاق الجامعة.",
+    "lang": "ar"
+  },
+  {
+    "id": "q100",
+    "question": "Who won the last Saudi Pro League season?",
+    "expected_articles": [],
+    "note": "Out of scope.",
+    "lang": "en"
+  }
+]
