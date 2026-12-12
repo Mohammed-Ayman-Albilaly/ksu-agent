@@ -90,8 +90,13 @@ STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 @app.middleware("http")
 async def _refuse_oversized_with_data(request, call_next):
-    """A body over the contract's limit is a 422 with a code, not a parse attempt."""
-    if request.method == "POST" and request.url.path == "/chat/with-data":
+    """A body over the contract's limit is a 422 with a code, not a parse attempt.
+
+    The path is the one the router dispatches on (scope["path"]), not request.url.path:
+    Starlette rebuilds request.url from the Host header and the raw path (PYSEC-2026-248),
+    so a crafted request could make the two differ and skip this check.
+    """
+    if request.method == "POST" and request.scope.get("path") == "/chat/with-data":
         body = await request.body()
         if len(body) > MAX_WITH_DATA_BYTES:
             LOGGER.info("rejected a with-data request: data_too_large")
@@ -143,9 +148,10 @@ def _validation_code(exc: RequestValidationError) -> str:
 @app.exception_handler(RequestValidationError)
 async def _chat_validation_error(request, exc: RequestValidationError):
     """Answer a chat validation failure with a code; leave everything else alone."""
-    if request.url.path in ANSWER_PATHS:
+    path = request.scope.get("path")
+    if path in ANSWER_PATHS:
         code = _validation_code(exc)
-        LOGGER.info("rejected a request to %s: %s", request.url.path, code)
+        LOGGER.info("rejected a request to %s: %s", path, code)
         return JSONResponse(status_code=422, content={"detail": code})
     return await request_validation_exception_handler(request, exc)
 
