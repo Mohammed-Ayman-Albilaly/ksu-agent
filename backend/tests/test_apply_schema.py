@@ -306,3 +306,32 @@ def test_a_successful_apply_prints_no_connection_string(monkeypatch, capsys) -> 
     assert "SENT-PW-8q" not in out + err
     assert "chunks" in out and "index_meta" in out
     assert "vector(768)" in out
+
+
+def test_a_migration_is_verified_against_the_tables_it_declares() -> None:
+    sql = (REPO_ROOT / "backend" / "db" / "002_auth.sql").read_text(encoding="utf-8")
+
+    assert apply_schema.declared_tables(sql) == (
+        "app_users",
+        "app_sessions",
+        "app_email_codes",
+    )
+
+
+def test_the_chunk_migration_still_checks_chunks_and_index_meta() -> None:
+    sql = apply_schema.DEFAULT_SQL.read_text(encoding="utf-8")
+
+    assert apply_schema.declared_tables(sql) == ("chunks", "index_meta")
+
+
+def test_a_count_query_takes_only_a_checked_table_name() -> None:
+    assert apply_schema.count_sql("app_users") == "SELECT count(*) FROM public.app_users"
+    with pytest.raises(ValueError):
+        apply_schema.count_sql("users; drop table chunks")
+
+
+@pytest.mark.parametrize("name", ["app_users", "app_sessions", "app_email_codes"])
+def test_rls_is_enabled_on_each_auth_table(name: str) -> None:
+    sql = (REPO_ROOT / "backend" / "db" / "002_auth.sql").read_text(encoding="utf-8")
+
+    assert f"ALTER TABLE public.{name} ENABLE ROW LEVEL SECURITY" in sql
